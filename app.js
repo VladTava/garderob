@@ -219,7 +219,44 @@ async function loadAll() {
 }
 
 /* ============ ВКЛАДКИ ============ */
-function showView(v) {
+// ---- Шаг назад / вперёд ----
+// На экране «Лук» листают подобранные образы, на остальных — экраны.
+const NAV = {views: ['wardrobe'], vPos: 0, looks: [], lPos: -1};
+function navPushView(v) {
+  if (NAV.views[NAV.vPos] === v) return;
+  NAV.views = NAV.views.slice(0, NAV.vPos + 1); NAV.views.push(v);
+  if (NAV.views.length > 30) NAV.views.shift();
+  NAV.vPos = NAV.views.length - 1;
+}
+function navPushLook(ids) {
+  if (!ids) return;
+  NAV.looks = NAV.looks.slice(0, NAV.lPos + 1); NAV.looks.push({ids: ids.slice(), occ: S.occ});
+  if (NAV.looks.length > 40) NAV.looks.shift();
+  NAV.lPos = NAV.looks.length - 1;
+}
+const curView = () => document.querySelector('.view.active')?.id.replace('view-', '');
+function navStep(dir) {
+  if (curView() === 'outfit' && NAV.looks.length) {
+    const p = NAV.lPos + dir; if (p < 0 || p >= NAV.looks.length) return;
+    NAV.lPos = p; const L = NAV.looks[p];
+    S.current = L.ids.filter(itemById).length ? L.ids.filter(itemById) : null;
+    S.occ = L.occ; S.locked.clear(); renderWeather(); renderOutfit();
+  } else {
+    const p = NAV.vPos + dir; if (p < 0 || p >= NAV.views.length) return;
+    NAV.vPos = p; showView(NAV.views[p], true);
+  }
+  updateNavBtns();
+}
+function updateNavBtns() {
+  const onLooks = curView() === 'outfit' && NAV.looks.length;
+  $('#btnBack').disabled = onLooks ? NAV.lPos <= 0 : NAV.vPos <= 0;
+  $('#btnFwd').disabled = onLooks ? NAV.lPos >= NAV.looks.length - 1 : NAV.vPos >= NAV.views.length - 1;
+  $('#btnBack').title = onLooks ? 'Предыдущий образ' : 'Шаг назад';
+  $('#btnFwd').title = onLooks ? 'Следующий образ' : 'Шаг вперёд';
+}
+
+function showView(v, fromNav) {
+  if (!fromNav) navPushView(v);
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   $('#title').textContent = {wardrobe:'Гардероб', outfit:'Что надеть', history:'История', chat:'Стилист'}[v];
@@ -227,6 +264,7 @@ function showView(v) {
   if (v === 'history') renderHistory();
   if (v === 'wardrobe') renderWardrobe();
   if (v === 'chat') { ensureWeather(); renderChat(); }
+  updateNavBtns();
 }
 
 /* ============ ГАРДЕРОБ ============ */
@@ -363,6 +401,7 @@ function closeItem() {
 }
 async function saveItem() {
   const ed = editing, it = ed.item; it.note = $('#itemNote').value.trim();
+  if (ed.photoChanged) it.photo = ed.cut || 'orig';
   await DB.put('items', it);
   if (ed.photoChanged) {
     await DB.put('photos', {full: ed.full, thumb: ed.thumb}, it.id);
@@ -504,14 +543,14 @@ function suggest() {
     const c = buildCandidate(season, S.occ); if (!c) break;
     const sc = scoreOutfit(c, S.occ); if (sc > bs) { bs = sc; best = c; }
   }
-  S.current = best; if (best) remember(best);
-  renderOutfit();
+  S.current = best; if (best) { remember(best); navPushLook(best); }
+  renderOutfit(); updateNavBtns();
 }
 // Рандом: любой допустимый образ под сезон и повод, без оценки сочетаемости
 function randomize() {
   const c = buildCandidate(currentSeason(), S.occ);
-  S.current = c; if (c) remember(c);
-  renderOutfit();
+  S.current = c; if (c) { remember(c); navPushLook(c); }
+  renderOutfit(); updateNavBtns();
 }
 function renderOutfit() {
   const el = $('#outfit');
@@ -602,6 +641,35 @@ async function sendChat(text) {
   if (S.chat.length > 60) S.chat = S.chat.slice(-60);
   DB.put('kv', S.chat, 'chat');
   chatBusy = false; renderChat();
+}
+
+/* ============ УЛУЧШИТЬ ВСЕ ФОТО РАЗОМ ============ */
+let enhAllRunning = false;
+async function enhanceAll() {
+  if (!IMG.enabled) { toast('Сначала вставь ключ Gemini и нажми «Сохранить»'); return; }
+  if (enhAllRunning) { toast('Уже улучшаю…'); return; }
+  const todo = S.items.filter(i => i.photo !== 'ai');
+  if (!todo.length) { toast('Все фото уже улучшены ✨'); return; }
+  if (!confirm(`Улучшить ${todo.length} фото через AI? Это ≈$${(todo.length * 0.035).toFixed(2)} и ~${Math.ceil(todo.length * 20 / 60)} мин. Не закрывай приложение.`)) return;
+  $('#dlgMenu').close(); enhAllRunning = true;
+  let ok = 0, fail = 0;
+  for (const it of todo) {
+    toast(`✨ Улучшаю ${ok + fail + 1} из ${todo.length}…`);
+    try {
+      const ph = await DB.get('photos', it.id);
+      const r = await trimWhite(await IMG.enhance(ph.full, it.cat));
+      await DB.put('photos', {full: r.full, thumb: r.thumb}, it.id);
+      it.photo = 'ai'; it.color = r.color; await DB.put('items', it);
+      if (S.thumbs.has(it.id)) URL.revokeObjectURL(S.thumbs.get(it.id));
+      S.thumbs.set(it.id, URL.createObjectURL(r.thumb));
+      ok++; renderWardrobe(); if (S.current) renderOutfit();
+    } catch (e) {
+      console.error(e); fail++;
+      if (/key|permission|quota|billing|location/i.test(e.message)) { toast('Стоп: ' + e.message); break; }
+    }
+  }
+  enhAllRunning = false;
+  toast(`Готово: улучшено ${ok}${fail ? `, не вышло ${fail}` : ''}`);
 }
 
 /* ============ ИСТОРИЯ ============ */
@@ -703,6 +771,8 @@ function bind() {
     }
     renderOutfit();
   };
+  $('#btnBack').onclick = () => navStep(-1);
+  $('#btnFwd').onclick = () => navStep(1);
   $('#btnNext').onclick = suggest;
   $('#btnRandom').onclick = randomize;
   $('#btnWear').onclick = () => S.current && wear(S.current);
@@ -716,7 +786,7 @@ function bind() {
     const m = S.chat[(s || w)?.dataset.show ?? (s || w)?.dataset.wear];
     if (!m) return;
     if (w) wear(m.outfit_ids);
-    if (s) { S.current = m.outfit_ids.slice(); S.locked.clear(); showView('outfit'); }
+    if (s) { S.current = m.outfit_ids.slice(); S.locked.clear(); navPushLook(S.current); showView('outfit'); }
   };
 
   // меню / настройки
@@ -744,6 +814,7 @@ function bind() {
     toast(IMG.enabled ? 'AI-улучшение фото включено ✨' : 'AI-улучшение фото выключено');
     $('#dlgMenu').close();
   };
+  $('#btnEnhAll').onclick = enhanceAll;
   $('#btnExport').onclick = exportBackup;
   $('#btnImport').onclick = () => $('#fileImport').click();
   $('#fileImport').onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ''; };
@@ -754,6 +825,16 @@ function bind() {
   await DB.open();
   if (navigator.storage?.persist) navigator.storage.persist(); // просим браузер не чистить данные
   await loadAll();
-  bind(); renderWardrobe();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+  bind(); renderWardrobe(); updateNavBtns();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const hadSW = !!navigator.serviceWorker.controller;
+    const reg = await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
+    // при каждом открытии приложения проверяем обновление; новая версия -> перезагрузка
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW || reloaded || editing) return;
+      reloaded = true; location.reload();
+    });
+  }
 })();

@@ -12,12 +12,16 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top">
   <h1 id="title">Гардероб</h1>
-  <button id="btnMenu" class="icon-btn" aria-label="Меню">⋯</button>
+  <div class="top-btns">
+    <button id="btnBack" class="icon-btn nav" aria-label="Шаг назад" title="Шаг назад">‹</button>
+    <button id="btnFwd" class="icon-btn nav" aria-label="Шаг вперёд" title="Шаг вперёд">›</button>
+    <button id="btnMenu" class="icon-btn" aria-label="Меню">⋯</button>
+  </div>
 </header>
 
 <main>
@@ -133,6 +137,7 @@
   <select id="imgModel" class="input"></select>
   <label class="toggle"><input type="checkbox" id="imgAuto"> Улучшать каждое новое фото автоматически</label>
   <button class="btn" id="imgSave">Сохранить</button>
+  <button class="btn" id="btnEnhAll">✨ Улучшить все фото, которые уже есть</button>
   <p class="small">AI перерисует вещь: разгладит, ровно, на белом фоне, как в интернет-магазине. ≈3–4 цента за фото. Зажми фото, чтобы сравнить с оригиналом.</p>
 
   <h2 style="margin-top:10px">AI-стилист <small class="small">(необязательно)</small></h2>
@@ -150,7 +155,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="ai.js"></script>
-<script src="app.js"></script>
+<script src="ai.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -13,6 +13,10 @@ button{font:inherit;color:inherit}
   padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--bg)}
 .top h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.3px}
 .icon-btn{border:0;background:transparent;font-size:26px;padding:4px 10px}
+.top-btns{display:flex;align-items:center;gap:6px}
+.icon-btn.nav{width:40px;height:40px;padding:0;border-radius:50%;background:var(--card);border:1px solid var(--line);
+  font-size:26px;line-height:36px;color:var(--ink)}
+.icon-btn.nav:disabled{opacity:.3}
 
 main{padding:0 12px calc(90px + var(--safe-b))}
 .view{display:none}.view.active{display:block}

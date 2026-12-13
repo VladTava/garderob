@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения. При изменении файлов — увеличь VERSION.
-const VERSION = 'v3';
+const VERSION = 'v5';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'ai.js', 'manifest.webmanifest',
                'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 // Нейросеть для вырезания фона — кэшируем навсегда после первой загрузки
@@ -28,7 +28,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.origin === location.origin) {
     // сначала сеть (чтобы обновления доезжали), без сети — кэш
-    e.respondWith(fetch(e.request).then(r => {
+    e.respondWith(fetch(e.request, {cache: 'no-cache'}).then(r => {
       if (r.ok) caches.open('shell-' + VERSION).then(c => c.put(e.request, r.clone()));
       return r;
     }).catch(() => caches.match(e.request, {ignoreSearch: true})));
