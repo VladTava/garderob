@@ -120,25 +120,47 @@ const IMG = {
     ].join('\n');
   },
 
-  async enhance(blob, cat) {
+  async _b64(blob) {
+    return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
+  },
+  // parts: [{text}|{blob}] -> Blob картинки
+  async _gen(parts, aspect) {
     const c = this.cfg;
-    const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
     const model = c.model || this.models[0].id;
+    const apiParts = [];
+    for (const p of parts) apiParts.push(p.blob ? {inline_data: {mime_type: p.blob.type || 'image/jpeg', data: await this._b64(p.blob)}} : {text: p.text});
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: {'content-type': 'application/json', 'x-goog-api-key': c.key},
       body: JSON.stringify({
-        contents: [{parts: [{text: this.prompt(cat)}, {inline_data: {mime_type: blob.type || 'image/jpeg', data: b64}}]}],
-        generationConfig: {responseModalities: ['IMAGE'], imageConfig: {aspectRatio: '3:4'}},
+        contents: [{parts: apiParts}],
+        generationConfig: {responseModalities: ['IMAGE'], imageConfig: {aspectRatio: aspect}},
       }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error?.message || `Ошибка Gemini ${r.status}`);
-    const parts = j.candidates?.[0]?.content?.parts || [];
-    const img = parts.map(p => p.inlineData || p.inline_data).find(Boolean);
-    if (!img) throw new Error('Gemini не вернул картинку' + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : ''));
-    const bin = atob(img.data), u8 = new Uint8Array(bin.length);
+    const out = (j.candidates?.[0]?.content?.parts || []).map(p => p.inlineData || p.inline_data).find(Boolean);
+    if (!out) throw new Error('Gemini не вернул картинку' + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : ''));
+    const bin = atob(out.data), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    return new Blob([u8], {type: img.mimeType || img.mime_type || 'image/jpeg'});
+    return new Blob([u8], {type: out.mimeType || out.mime_type || 'image/jpeg'});
+  },
+
+  enhance(blob, cat) {
+    return this._gen([{text: this.prompt(cat)}, {blob}], '3:4');
+  },
+
+  // Примерка: фото человека + фото вещей -> этот же человек в этих вещах
+  tryOn(person, items) {
+    const names = {top: 'top', bottom: 'bottom (trousers/skirt)', dress: 'dress', outer: 'outerwear', shoes: 'shoes', bag: 'bag', acc: 'accessory'};
+    const parts = [{text: 'Image 1: a photo of a woman.'}, {blob: person}];
+    items.forEach((it, i) => { parts.push({text: `Image ${i + 2}: clothing item — ${names[it.cat] || it.cat}.`}); parts.push({blob: it.blob}); });
+    parts.push({text: [
+      'Create a realistic full-body photo of the SAME woman from image 1 wearing ALL the clothing items from the other images together as one outfit.',
+      'Keep her identity exactly: same face, hairstyle, hair color, skin tone, body shape and height proportions.',
+      'Keep every clothing item exactly as in its image: same color, fabric, pattern/print, length, cut and details. Do not add other garments except what is needed for modesty; bags are held in hand or on the shoulder.',
+      'Natural relaxed standing pose, front view, full body from head to toe with shoes visible, plain light-grey studio background, soft natural light, photorealistic fashion catalogue style. No text, no watermark.',
+    ].join('\n')});
+    return this._gen(parts, '3:4');
   },
 };

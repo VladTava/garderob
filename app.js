@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -557,7 +557,7 @@ function renderOutfit() {
   const el = $('#outfit');
   const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
   const off = !S.current;
-  ['#btnDislike', '#btnWear'].forEach(b => $(b).disabled = off);
+  ['#btnDislike', '#btnWear', '#btnTryOn'].forEach(b => $(b).disabled = off);
   if (off) {
     el.innerHTML = `<div class="msg">${hasBase
       ? `Для «${OCC[S.occ].name}» в этот сезон пока нечего подобрать.<br>Отметь у вещей повод «${OCC[S.occ].name}» или проверь сезоны.`
@@ -565,15 +565,120 @@ function renderOutfit() {
     return;
   }
   el.innerHTML = renderBoard(S.current);
+  layoutBoard();
 }
-// Раскладка «на манекене»: каждая категория на своём месте (позиции — в style.css, .slot-*)
+// Раскладка «как на человеке»: находим вещь на фото (без белых полей) и ставим вещи вплотную:
+// верх чуть заходит на пояс низа, обувь сразу под низом, верхняя одежда слева, сумка у бедра.
+const BOX = new Map(); // id -> {x,y,w,h} в долях картинки
+function contentBox(img) {
+  const N = 120, k = N / Math.max(img.naturalWidth, img.naturalHeight);
+  const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (d[i] < 232 || d[i+1] < 232 || d[i+2] < 232) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < x0) return {x: 0, y: 0, w: 1, h: 1};
+  return {x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h};
+}
+// «реальная» ширина вещи (в условных метрах) — чтобы пропорции были как на человеке
+const REAL_W = {top: .56, bottom: .40, dress: .50, outer: .60, shoes: .26, bag: .30, acc: .16};
 function renderBoard(ids) {
   const items = ids.map(itemById).filter(Boolean);
-  const has = c => items.some(i => i.cat === c);
-  const cls = ['board', has('outer') ? 'with-outer' : '', has('bag') || has('acc') ? 'with-side' : ''].join(' ');
-  return `<div class="${cls}">${items.map(it => `<button class="piece slot-${it.cat} ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" aria-label="${CAT[it.cat].name}">
+  return `<div class="board">${items.map(it => `<button class="piece ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" data-cat="${it.cat}" aria-label="${CAT[it.cat].name}">
      <img src="${thumbUrl(it.id)}" alt=""></button>`).join('')}</div>`;
 }
+let layoutSeq = 0;
+async function layoutBoard() {
+  const board = $('#outfit .board'); if (!board) return;
+  const seq = ++layoutSeq;
+  const pieces = [...board.querySelectorAll('.piece')];
+  await Promise.all(pieces.map(p => { const im = p.querySelector('img'); return im.complete ? 0 : im.decode().catch(() => 0); }));
+  if (seq !== layoutSeq) return;
+  const P = {};
+  for (const p of pieces) {
+    const im = p.querySelector('img');
+    const key = p.dataset.id + '|' + im.src;
+    if (!BOX.has(key)) BOX.set(key, contentBox(im));
+    const bx = BOX.get(key);
+    // размер вещи в «метрах»: ширина по категории, высота — по пропорции на фото
+    const ar = (bx.h * im.naturalHeight) / (bx.w * im.naturalWidth);
+    const w = REAL_W[p.dataset.cat] || .4;
+    P[p.dataset.cat] = {el: p, im, bx, w, h: w * ar};
+  }
+  const BW = board.clientWidth, BH = board.clientHeight;
+  // центральная колонка: (верх + низ) или платье, затем обувь
+  const col = [];
+  if (P.dress) col.push([P.dress]);
+  else { if (P.top) col.push([P.top]); if (P.bottom) col.push([P.bottom]); }
+  if (P.shoes) col.push([P.shoes]);
+  // перекрытие: часть высоты ПРЕДЫДУЩЕЙ вещи (верх заходит на пояс, низ — на обувь)
+  let y = 0; const pos = [];
+  col.forEach(([it], i) => {
+    if (i > 0) { const prev = pos[i - 1].it; y -= prev.h * (prev === P.top ? .10 : prev === P.dress ? .02 : .03); }
+    pos.push({it, y}); y += it.h;
+  });
+  const totalH = Math.max(y, .01);
+  const colW = Math.max(...col.map(([it]) => it.w), .01);
+  const sideL = P.outer ? P.outer.w * .75 : 0, sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .8 : 0;
+  const s = Math.min(BH * .92 / totalH, BW * .96 / (colW + sideL + sideR));
+  const cx = BW / 2 + (sideL - sideR) * s / 2;
+  const y0 = (BH - totalH * s) / 2;
+  const place = (it, x, yy, z) => {
+    const w = it.w * s, h = it.h * s, el = it.el, im = it.im, b = it.bx;
+    Object.assign(el.style, {left: x + 'px', top: yy + 'px', width: w + 'px', height: h + 'px', zIndex: z});
+    Object.assign(im.style, {width: w / b.w + 'px', height: h / b.h + 'px', left: -b.x * w / b.w + 'px', top: -b.y * h / b.h + 'px'});
+    el.classList.add('ready');
+  };
+  const z = {top: 4, bottom: 3, dress: 3, shoes: 2, outer: 1, bag: 6, acc: 7};
+  for (const {it, y: yy} of pos) place(it, cx - it.w * s / 2, y0 + yy * s, z[it.el.dataset.cat]);
+  const colLeft = cx - colW * s / 2, colRight = cx + colW * s / 2;
+  const topY = y0, hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .35 : totalH * .4)) * s;
+  if (P.outer) place(P.outer, Math.max(4, colLeft - P.outer.w * s * .78), topY, z.outer);
+  if (P.bag) place(P.bag, Math.min(BW - P.bag.w * s - 4, colRight - P.bag.w * s * .2), hipY - P.bag.h * s * .25, z.bag);
+  if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s - 4, colRight - P.acc.w * s * .1), topY, z.acc);
+}
+window.addEventListener('resize', () => layoutBoard());
+
+/* ---- Примерка на себе (Gemini) ---- */
+let tryBlob = null, tryUrl = null;
+async function tryOn() {
+  if (!S.current) return;
+  if (!IMG.enabled) { toast('Нужен ключ Gemini: ⋯ → «Улучшение фото»'); return; }
+  const selfie = await DB.get('kv', 'selfie');
+  if (!selfie) { toast('Сначала загрузи своё фото: ⋯ → «📸 Моё фото для примерки»'); $('#btnMenu').click(); return; }
+  const dlg = $('#dlgTry'); if (!dlg.open) dlg.showModal();
+  $('#tryStatus').textContent = '👗 Одеваю… (~20–40 сек)'; $('#tryStatus').classList.remove('hidden');
+  $('#tryAgain').disabled = $('#trySave').disabled = true;
+  try {
+    const items = [];
+    for (const id of S.current) { const it = itemById(id), ph = await DB.get('photos', id); if (it && ph) items.push({cat: it.cat, blob: ph.full}); }
+    tryBlob = await IMG.tryOn(selfie, items);
+    if (tryUrl) URL.revokeObjectURL(tryUrl);
+    tryUrl = URL.createObjectURL(tryBlob); $('#tryImg').src = tryUrl;
+  } catch (e) { console.error(e); toast('Примерка не удалась: ' + e.message); }
+  finally { $('#tryStatus').classList.add('hidden'); $('#tryAgain').disabled = false; $('#trySave').disabled = !tryBlob; }
+}
+async function saveTry() {
+  if (!tryBlob) return;
+  const file = new File([tryBlob], `primerka-${today()}.jpg`, {type: tryBlob.type || 'image/jpeg'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) { try { await navigator.share({files: [file]}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = tryUrl; a.download = file.name; a.click();
+}
+async function setSelfie(file) {
+  const img = await loadImage(file);
+  const blob = await resize(img, 1280, .85);
+  await DB.put('kv', blob, 'selfie'); showSelfie(blob); toast('Фото для примерки сохранено 📸');
+}
+function showSelfie(blob) {
+  const p = $('#selfiePrev'); if (!blob) { p.classList.add('hidden'); return; }
+  if (p.src.startsWith('blob:')) URL.revokeObjectURL(p.src);
+  p.src = URL.createObjectURL(blob); p.classList.remove('hidden');
+}
+
 async function wear(ids) {
   const o = {id: uid(), date: today(), ts: Date.now(), items: ids.slice()};
   await DB.put('outfits', o); S.outfits.unshift(o);
@@ -774,6 +879,11 @@ function bind() {
   };
   $('#btnBack').onclick = () => navStep(-1);
   $('#btnFwd').onclick = () => navStep(1);
+  $('#btnTryOn').onclick = tryOn;
+  $('#tryAgain').onclick = tryOn;
+  $('#trySave').onclick = saveTry;
+  $('#btnSelfie').onclick = () => $('#fileSelfie').click();
+  $('#fileSelfie').onchange = e => { if (e.target.files[0]) setSelfie(e.target.files[0]); e.target.value = ''; };
   $('#btnNext').onclick = suggest;
   $('#btnRandom').onclick = randomize;
   $('#btnWear').onclick = () => S.current && wear(S.current);
@@ -800,6 +910,7 @@ function bind() {
     $('#aiModel').placeholder = `Модель (по умолчанию ${AI.defaults[c.provider || 'anthropic']})`;
     const ic = IMG.cfg;
     $('#imgModel').innerHTML = IMG.models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    DB.get('kv', 'selfie').then(showSelfie);
     $('#imgKey').value = ic.key || ''; $('#imgModel').value = ic.model || IMG.models[0].id; $('#imgAuto').checked = !!ic.auto;
     $('#dlgMenu').showModal();
   };
