@@ -150,6 +150,19 @@ const IMG = {
     return this._gen([{text: this.prompt(cat)}, {blob}], '3:4');
   },
 
+  // Подготовка фото для примерок: тот же человек, аккуратная причёска, ровная поза, базовая облегающая одежда
+  prepSelfie(blob) {
+    return this._gen([{blob}, {text: [
+      'Recreate this photo as a clean full-body reference photo of the SAME woman for virtual clothes try-on.',
+      'Keep her identity exactly: same face and facial features, skin tone, hair color, natural body shape and build. Do not make her thinner or change her figure.',
+      'Improve only: neat, smooth, well-groomed hairstyle (same hair color and roughly the same length), fresh rested look with subtle natural makeup, upright relaxed posture.',
+      'Fix camera lens and perspective distortion so body proportions look natural, as if shot with a 85mm lens from chest height.',
+      'Standing straight, front view, arms relaxed along the body, full body from head to toe with feet visible.',
+      'Wearing simple fitted basics: plain light-grey fitted t-shirt and black leggings, barefoot or plain white sneakers.',
+      'Plain light-grey studio background, soft even light, photorealistic. No text, no watermark.',
+    ].join('\n')}], '3:4');
+  },
+
   // Примерка: фото человека + фото вещей -> этот же человек в этих вещах
   tryOn(person, items) {
     const names = {top: 'top', bottom: 'bottom (trousers/skirt)', dress: 'dress', outer: 'outerwear', shoes: 'shoes', bag: 'bag', acc: 'accessory'};
@@ -158,7 +171,7 @@ const IMG = {
     parts.push({text: [
       'Create a realistic full-body photo of the SAME woman from image 1 wearing ALL the clothing items from the other images together as one outfit.',
       'Keep her identity exactly: same face, hairstyle, hair color, skin tone, body shape and height proportions.',
-      'Keep every clothing item exactly as in its image: same color, fabric, pattern/print, length, cut and details. Do not add other garments except what is needed for modesty; bags are held in hand or on the shoulder.',
+      'Keep every clothing item exactly as in its image: same color, fabric, pattern/print, length, cut and details. Do not add other garments except what is needed for modesty. A bag is held in her hand or worn on the shoulder; a hat, glasses, scarf or jewelry are worn naturally.',
       'Natural relaxed standing pose, front view, full body from head to toe with shoes visible, plain light-grey studio background, soft natural light, photorealistic fashion catalogue style. No text, no watermark.',
     ].join('\n')});
     return this._gen(parts, '3:4');

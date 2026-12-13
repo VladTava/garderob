@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -671,7 +671,28 @@ async function saveTry() {
 async function setSelfie(file) {
   const img = await loadImage(file);
   const blob = await resize(img, 1280, .85);
-  await DB.put('kv', blob, 'selfie'); showSelfie(blob); toast('Фото для примерки сохранено 📸');
+  await DB.put('kv', blob, 'selfie'); await DB.put('kv', blob, 'selfie_orig');
+  showSelfie(blob); toast('Фото сохранено 📸 Нажми «✨ Привести в порядок», чтобы AI его подготовил');
+}
+// AI: аккуратная причёска, ровная поза и пропорции, базовая одежда — на этом фото потом все примерки
+async function prepSelfie() {
+  if (!IMG.enabled) { toast('Нужен ключ Gemini (поле выше)'); return; }
+  const orig = await DB.get('kv', 'selfie_orig') || await DB.get('kv', 'selfie');
+  if (!orig) { toast('Сначала загрузи фото: «📸 Моё фото для примерки»'); return; }
+  const b = $('#btnSelfiePrep'); b.disabled = true; b.textContent = '✨ Готовлю… (~20 сек)';
+  try {
+    const out = await IMG.prepSelfie(orig);
+    await DB.put('kv', out, 'selfie'); showSelfie(out);
+    toast('Готово ✨ Теперь примерки будут на этом фото');
+    $('#tryImg').src = URL.createObjectURL(out); $('#tryStatus').classList.add('hidden');
+    tryBlob = out; tryUrl = $('#tryImg').src; $('#trySave').disabled = false; $('#tryAgain').disabled = true;
+    $('#dlgTry').showModal();
+  } catch (e) { console.error(e); toast('Не вышло: ' + e.message); }
+  finally { b.disabled = false; b.textContent = '✨ Привести в порядок (AI)'; }
+}
+async function selfieOrig() {
+  const orig = await DB.get('kv', 'selfie_orig'); if (!orig) return;
+  await DB.put('kv', orig, 'selfie'); showSelfie(orig); toast('Вернула оригинальное фото');
 }
 function showSelfie(blob) {
   const p = $('#selfiePrev'); if (!blob) { p.classList.add('hidden'); return; }
@@ -883,6 +904,8 @@ function bind() {
   $('#tryAgain').onclick = tryOn;
   $('#trySave').onclick = saveTry;
   $('#btnSelfie').onclick = () => $('#fileSelfie').click();
+  $('#btnSelfiePrep').onclick = prepSelfie;
+  $('#btnSelfieOrig').onclick = selfieOrig;
   $('#fileSelfie').onchange = e => { if (e.target.files[0]) setSelfie(e.target.files[0]); e.target.value = ''; };
   $('#btnNext').onclick = suggest;
   $('#btnRandom').onclick = randomize;
