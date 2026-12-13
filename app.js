@@ -1,0 +1,687 @@
+'use strict';
+/* ============ СПРАВОЧНИКИ ============ */
+const CATS = [
+  {id:'top',    name:'Верх'},      // футболки, блузки, свитера
+  {id:'bottom', name:'Низ'},       // брюки, джинсы, юбки
+  {id:'dress',  name:'Платье'},    // платья, комбинезоны
+  {id:'outer',  name:'Верхняя'},   // куртки, пальто, пиджаки
+  {id:'shoes',  name:'Обувь'},
+  {id:'bag',    name:'Сумка'},
+  {id:'acc',    name:'Аксессуар'},
+];
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+const SEASONS = [{id:'summer',name:'Лето ☀️'},{id:'demi',name:'Весна/осень 🍂'},{id:'winter',name:'Зима ❄️'}];
+
+// Поводы/ивенты. accept — какие метки вещей подходят; dress — тяга к платью (0..1);
+// acc/bag — шанс добавить; neutral — бонус за спокойные цвета; accent — бонус за яркий акцент.
+const OCCS = [
+  {id:'casual', name:'Каждый день', accept:['casual','walk','office'], dress:.35, acc:.4, bag:.8, neutral:0,  accent:.5},
+  {id:'office', name:'Офис',        accept:['office'],                 dress:.35, acc:.5, bag:1,  neutral:1.2, accent:0, outer:.5},
+  {id:'party',  name:'Корпоратив',  accept:['party','date'],           dress:.7,  acc:1,  bag:1,  neutral:0,  accent:1},
+  {id:'walk',   name:'Прогулка',    accept:['walk','casual','sport'],  dress:.25, acc:.3, bag:.6, neutral:0,  accent:.5},
+  {id:'date',   name:'Свидание',    accept:['date','party','casual'],  dress:.6,  acc:.8, bag:1,  neutral:0,  accent:.8},
+  {id:'sport',  name:'Спорт',       accept:['sport'],                  dress:0,   acc:0,  bag:.3, neutral:0,  accent:0},
+  {id:'home',   name:'Дома',        accept:['home','casual','sport'],  dress:.2,  acc:0,  bag:0,  neutral:0,  accent:0, noOuter:true, noShoes:true},
+];
+const OCC = Object.fromEntries(OCCS.map(o => [o.id, o]));
+
+// Палитра: эталонные оттенки для распознавания, нейтральный ли, тон (hue)
+const COLORS = [
+  {id:'black',  name:'чёрный',     hex:'#1d1d1f', protos:['#111111','#222222','#2b2b2b'], neutral:true},
+  {id:'white',  name:'белый',      hex:'#f7f7f5', protos:['#fafafa','#eeeeee','#f3efe6'], neutral:true},
+  {id:'gray',   name:'серый',      hex:'#9a9a9a', protos:['#555555','#808080','#a9a9a9','#c8c8c8'], neutral:true},
+  {id:'beige',  name:'бежевый',    hex:'#d8c3a5', protos:['#d8c3a5','#e6d5b8','#c8b08c','#cbb89d'], neutral:true},
+  {id:'brown',  name:'коричневый', hex:'#7b5236', protos:['#5c3a21','#7b5236','#8b5a2b','#a0522d'], neutral:true},
+  {id:'navy',   name:'тёмно-синий',hex:'#1f2a48', protos:['#1f2a48','#14213d','#2c3e63'], neutral:true},
+  {id:'denim',  name:'джинс',      hex:'#4a6b8f', protos:['#4a6b8f','#5b7ea6','#3b5675','#6f8fb3'], neutral:true},
+  {id:'blue',   name:'синий',      hex:'#2f5bd3', protos:['#2f5bd3','#1e40af','#3b82f6'], hue:220},
+  {id:'lblue',  name:'голубой',    hex:'#9cc7ec', protos:['#9cc7ec','#add8e6','#87ceeb'], hue:200},
+  {id:'green',  name:'зелёный',    hex:'#3c8a4e', protos:['#3c8a4e','#2e7d32','#66bb6a','#1b5e20'], hue:130},
+  {id:'olive',  name:'хаки/олива', hex:'#77723f', protos:['#77723f','#6b6b3a','#8a8456','#556b2f'], hue:70, softNeutral:true},
+  {id:'red',    name:'красный',    hex:'#c62828', protos:['#c62828','#e53935','#b71c1c'], hue:0},
+  {id:'burg',   name:'бордовый',   hex:'#6d1b2b', protos:['#6d1b2b','#800020','#5a1520'], hue:345},
+  {id:'pink',   name:'розовый',    hex:'#ec9ab5', protos:['#ec9ab5','#f8bbd0','#e91e63','#f4a7b9'], hue:330},
+  {id:'purple', name:'фиолетовый', hex:'#7b4fa6', protos:['#7b4fa6','#9c27b0','#b39ddb','#5e35b1'], hue:280},
+  {id:'yellow', name:'жёлтый',     hex:'#f2c94c', protos:['#f2c94c','#fdd835','#ffeb99'], hue:50},
+  {id:'orange', name:'оранжевый',  hex:'#e8843a', protos:['#e8843a','#fb8c00','#f4a261'], hue:28},
+  {id:'print',  name:'принт/пёстрый', hex:'conic-gradient(#e53935,#fdd835,#43a047,#1e88e5,#8e24aa,#e53935)', protos:[]},
+];
+const COLOR = Object.fromEntries(COLORS.map(c => [c.id, c]));
+const BG_LIB = 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm';
+
+/* ============ БАЗА (IndexedDB) ============ */
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('wardrobe', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        d.createObjectStore('items', {keyPath:'id'});
+        d.createObjectStore('photos');
+        d.createObjectStore('outfits', {keyPath:'id'});
+        d.createObjectStore('kv');
+      };
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(store, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = () => rej(t.error);
+    });
+  },
+  all(store)        { return this.tx(store, 'readonly', s => s.getAll()); },
+  get(store, k)     { return this.tx(store, 'readonly', s => s.get(k)); },
+  put(store, v, k)  { return this.tx(store, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k)); },
+  del(store, k)     { return this.tx(store, 'readwrite', s => s.delete(k)); },
+  clear(store)      { return this.tx(store, 'readwrite', s => s.clear()); },
+};
+
+/* ============ СОСТОЯНИЕ ============ */
+const S = {
+  items: [], outfits: [], thumbs: new Map(),
+  filter: 'all', occ: 'casual', seasonOverride: null,
+  weather: null, current: null, locked: new Set(), shown: [],
+  dislikes: new Set(), lastCat: 'top', chat: [],
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const daysAgo = iso => iso ? (Date.now() - new Date(iso).getTime()) / 864e5 : 999;
+const autoCut = () => localStorage.getItem('autoCut') !== '0';
+const itemById = id => S.items.find(i => i.id === id);
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+}
+const thumbUrl = id => S.thumbs.get(id) || '';
+
+/* ============ ФОТО ============ */
+function loadImage(blob) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Не удалось открыть фото')); };
+    img.src = url;
+  });
+}
+const W = img => img.naturalWidth || img.width, H = img => img.naturalHeight || img.height;
+function resize(img, max, q) {
+  const k = Math.min(1, max / Math.max(W(img), H(img)));
+  const c = document.createElement('canvas'); c.width = Math.round(W(img) * k); c.height = Math.round(H(img) * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', q));
+}
+const hex2rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+const dist = (a, b) => { const dr=a[0]-b[0], dg=a[1]-b[1], db=a[2]-b[2], rm=(a[0]+b[0])/2;
+  return Math.sqrt((2+rm/256)*dr*dr + 4*dg*dg + (2+(255-rm)/256)*db*db); };
+const PROTOS = COLORS.flatMap(c => c.protos.map(p => ({id:c.id, rgb:hex2rgb(p)})));
+
+// Основной цвет вещи. Если есть прозрачность (вырезанный фон) — считаем только по вещи,
+// иначе фон берём по краям кадра, а вещь — в центре.
+function detectColor(src, withAlpha) {
+  const N = 72, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(src, 0, 0, N, N);
+  const d = g.getImageData(0, 0, N, N).data;
+  const px = (x, y) => { const i = (y * N + x) * 4; return [d[i], d[i+1], d[i+2], d[i+3]]; };
+  let bg = null;
+  if (!withAlpha) {
+    const border = []; for (let i = 0; i < N; i++) border.push(px(i,0), px(i,N-1), px(0,i), px(N-1,i));
+    bg = [0,1,2].map(k => border.reduce((s, p) => s + p[k], 0) / border.length);
+  }
+  const votes = {}; let total = 0;
+  const m = withAlpha ? 0 : 8;
+  for (let y = m; y < N - m; y++) for (let x = m; x < N - m; x++) {
+    const p = px(x, y);
+    if (withAlpha ? p[3] < 160 : dist(p, bg) < 60) continue;
+    const w = withAlpha ? 1 : 1.6 - Math.min(1.2, Math.hypot((x - N/2) / (N/2), (y - N/2) / (N/2)));
+    let best = null, bd = 1e9;
+    for (const pr of PROTOS) { const dd = dist(p, pr.rgb); if (dd < bd) { bd = dd; best = pr.id; } }
+    votes[best] = (votes[best] || 0) + w; total += w;
+  }
+  const sorted = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+  if (!sorted.length) return 'gray';
+  const strong = sorted.filter(([id, v]) => v / total > 0.14 && !COLOR[id].neutral);
+  if (strong.length >= 3) return 'print';
+  return sorted[0][0];
+}
+
+/* ---- Вырезание фона (нейросеть в браузере, бесплатно, работает офлайн после 1-й загрузки) ---- */
+let bgLib = null;
+async function removeBg(blob, onStatus) {
+  if (!bgLib) { onStatus('Загружаю инструмент…'); bgLib = await import(BG_LIB); }
+  const png = await bgLib.removeBackground(blob, {
+    model: 'isnet_quint8',
+    output: {format: 'image/png'},
+    progress: (key, cur, total) => {
+      if (key.startsWith('fetch') && total) onStatus(`Скачиваю нейросеть (1 раз): ${Math.round(cur / total * 100)}%`);
+    },
+  });
+  onStatus('Вырезаю фон…');
+  const img = await loadImage(png);
+  // рамка вокруг вещи по непрозрачным пикселям
+  const c = document.createElement('canvas'); c.width = W(img); c.height = H(img);
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(img, 0, 0);
+  const a = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2)
+    if (a[(y * c.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0 || y1 <= y0) throw new Error('Не нашёл вещь на фото');
+  const color = detectColor(c, true);
+  // кладём на белый фон 3:4 с полями
+  const bw = x1 - x0, bh = y1 - y0, pad = 0.08;
+  let ow = bw * (1 + pad * 2), oh = bh * (1 + pad * 2);
+  if (ow / oh > 3 / 4) oh = ow * 4 / 3; else ow = oh * 3 / 4;
+  const k = Math.min(1, 1280 / oh);
+  const o = document.createElement('canvas'); o.width = Math.round(ow * k); o.height = Math.round(oh * k);
+  const og = o.getContext('2d'); og.fillStyle = '#fff'; og.fillRect(0, 0, o.width, o.height);
+  og.drawImage(c, x0, y0, bw, bh, (o.width - bw * k) / 2, (o.height - bh * k) / 2, bw * k, bh * k);
+  const full = await new Promise(r => o.toBlob(r, 'image/jpeg', .88));
+  const thumb = await resize(await loadImage(full), 480, .8);
+  return {full, thumb, color};
+}
+
+/* ============ ЗАГРУЗКА ============ */
+async function loadAll() {
+  S.items = (await DB.all('items')).map(i => ({...i, occ: (i.occ || []).map(o => o === 'work' ? 'office' : o === 'evening' ? 'party' : o)}));
+  S.outfits = (await DB.all('outfits')).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  S.dislikes = new Set((await DB.get('kv', 'dislikes')) || []);
+  S.lastCat = (await DB.get('kv', 'lastCat')) || 'top';
+  S.chat = (await DB.get('kv', 'chat')) || [];
+  for (const it of S.items) {
+    if (S.thumbs.has(it.id)) continue;
+    const ph = await DB.get('photos', it.id);
+    if (ph && ph.thumb) S.thumbs.set(it.id, URL.createObjectURL(ph.thumb));
+  }
+}
+
+/* ============ ВКЛАДКИ ============ */
+function showView(v) {
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  $('#title').textContent = {wardrobe:'Гардероб', outfit:'Что надеть', history:'История', chat:'Стилист'}[v];
+  if (v === 'outfit') { ensureWeather(); if (!S.current) suggest(); else renderOutfit(); }
+  if (v === 'history') renderHistory();
+  if (v === 'wardrobe') renderWardrobe();
+  if (v === 'chat') { ensureWeather(); renderChat(); }
+}
+
+/* ============ ГАРДЕРОБ ============ */
+function renderWardrobe() {
+  const counts = {}; S.items.forEach(i => counts[i.cat] = (counts[i.cat] || 0) + 1);
+  $('#catFilter').innerHTML = [{id:'all', name:'Все', n:S.items.length}, ...CATS.map(c => ({...c, n:counts[c.id] || 0}))]
+    .filter(c => c.id === 'all' || c.n)
+    .map(c => `<button class="chip ${S.filter === c.id ? 'on' : ''}" data-f="${c.id}">${c.name} ${c.n}</button>`).join('');
+  const ord = id => CATS.findIndex(c => c.id === id);
+  const list = S.items.filter(i => S.filter === 'all' || i.cat === S.filter)
+    .sort((a, b) => (ord(a.cat) - ord(b.cat)) || b.created - a.created);
+  $('#emptyWardrobe').classList.toggle('hidden', S.items.length > 0);
+  $('#grid').innerHTML = list.map(i => `<button class="cell" data-id="${i.id}">
+      <img loading="lazy" src="${thumbUrl(i.id)}" alt="">
+      <span class="dot" style="background:${COLOR[i.color]?.hex || '#ccc'}"></span></button>`).join('');
+}
+
+/* ============ ДОБАВЛЕНИЕ / РЕДАКТИРОВАНИЕ ============ */
+let queue = [], queueTotal = 0;
+// editing = {item, isNew, full, thumb, orig:{full,thumb,color}, previewUrl, photoChanged, busy}
+let editing = null;
+
+function startQueue(files) { queue = [...files]; queueTotal = queue.length; nextInQueue(); }
+async function nextInQueue() {
+  if (!queue.length) { renderWardrobe(); return; }
+  const file = queue.shift();
+  try {
+    const img = await loadImage(file);
+    const [full, thumb] = await Promise.all([resize(img, 1280, .85), resize(img, 480, .78)]);
+    const color = detectColor(img, false);
+    const item = {id: uid(), cat: S.lastCat, color, seasons: [], occ: [], note: '',
+                  created: Date.now(), lastWorn: null, worn: 0};
+    openItem({item, isNew: true, full, thumb, orig: {full, thumb, color}, photoChanged: true});
+    if (autoCut()) cutCurrent();
+  } catch (e) { toast(e.message); nextInQueue(); }
+}
+
+function setPreview(blob) {
+  if (editing.previewUrl) URL.revokeObjectURL(editing.previewUrl);
+  editing.previewUrl = URL.createObjectURL(blob);
+  $('#itemPhoto').src = editing.previewUrl;
+}
+function setCutStatus(t) { $('#cutStatus').textContent = t || ''; $('#cutStatus').classList.toggle('hidden', !t); }
+
+async function cutCurrent() {
+  const ed = editing; if (!ed || ed.busy) return;
+  ed.busy = true; $('#itemSave').disabled = true; $('#btnCut').disabled = true;
+  try {
+    const r = await removeBg(ed.orig.full, t => { if (editing === ed) setCutStatus(t); });
+    if (editing !== ed) return;
+    ed.full = r.full; ed.thumb = r.thumb; ed.photoChanged = true; ed.cut = true;
+    ed.item.color = r.color; setPreview(r.full); renderItemForm();
+  } catch (e) {
+    console.error(e);
+    if (editing === ed) toast('Фон не вырезался: ' + (navigator.onLine ? e.message : 'нужен интернет для первой загрузки'));
+  } finally {
+    ed.busy = false;
+    if (editing === ed) { setCutStatus(''); $('#itemSave').disabled = false; $('#btnCut').disabled = false; renderCutBtns(); }
+  }
+}
+function restoreOrig() {
+  const ed = editing; if (!ed || ed.busy) return;
+  ed.full = ed.orig.full; ed.thumb = ed.orig.thumb; ed.item.color = ed.orig.color;
+  ed.photoChanged = true; ed.cut = false; setPreview(ed.full); renderItemForm(); renderCutBtns();
+}
+function renderCutBtns() {
+  $('#btnOrig').classList.toggle('hidden', !editing.cut);
+  $('#btnCut').classList.toggle('hidden', !!editing.cut);
+}
+
+function chipRow(el, list, selected, multi) {
+  el.innerHTML = list.map(o => `<button class="chip ${(multi ? selected.includes(o.id) : selected === o.id) ? 'on' : ''}" data-v="${o.id}">${o.name}</button>`).join('');
+}
+function renderItemForm() {
+  const it = editing.item;
+  chipRow($('#itemCat'), CATS, it.cat, false);
+  chipRow($('#itemSeason'), SEASONS, it.seasons, true);
+  chipRow($('#itemOcc'), OCCS, it.occ, true);
+  $('#itemColor').innerHTML = COLORS.map(c => `<button class="sw ${it.color === c.id ? 'on' : ''}" data-v="${c.id}" title="${c.name}" style="background:${c.hex}"></button>`).join('');
+}
+function openItem(ed) {
+  editing = ed;
+  setPreview(ed.full);
+  setCutStatus('');
+  $('#itemNote').value = ed.item.note || '';
+  $('#itemDelete').classList.toggle('hidden', ed.isNew);
+  $('#queueInfo').classList.toggle('hidden', !(ed.isNew && queueTotal > 1));
+  $('#queueInfo').textContent = `Фото ${queueTotal - queue.length} из ${queueTotal}`;
+  $('#itemSave').disabled = false; $('#btnCut').disabled = false;
+  renderItemForm(); renderCutBtns();
+  if (!$('#dlgItem').open) $('#dlgItem').showModal();
+}
+function closeItem() {
+  if (editing?.previewUrl) URL.revokeObjectURL(editing.previewUrl);
+  editing = null; $('#dlgItem').close();
+}
+async function saveItem() {
+  const ed = editing, it = ed.item; it.note = $('#itemNote').value.trim();
+  await DB.put('items', it);
+  if (ed.photoChanged) {
+    await DB.put('photos', {full: ed.full, thumb: ed.thumb}, it.id);
+    if (S.thumbs.has(it.id)) URL.revokeObjectURL(S.thumbs.get(it.id));
+    S.thumbs.set(it.id, URL.createObjectURL(ed.thumb));
+  }
+  if (ed.isNew) {
+    S.items.push(it); S.lastCat = it.cat; DB.put('kv', it.cat, 'lastCat'); toast('Сохранено ✓');
+  } else S.items[S.items.findIndex(x => x.id === it.id)] = it;
+  closeItem();
+  if (ed.isNew) nextInQueue(); else renderWardrobe();
+}
+async function deleteItem() {
+  const it = editing.item;
+  if (!confirm('Удалить эту вещь?')) return;
+  await DB.del('items', it.id); await DB.del('photos', it.id);
+  S.items = S.items.filter(x => x.id !== it.id);
+  URL.revokeObjectURL(S.thumbs.get(it.id)); S.thumbs.delete(it.id);
+  S.locked.delete(it.id); S.current = null;
+  closeItem(); renderWardrobe(); toast('Удалено');
+}
+async function editExisting(id) {
+  const it = itemById(id); if (!it) return;
+  const ph = await DB.get('photos', id);
+  openItem({item: structuredClone(it), isNew: false, full: ph.full, thumb: ph.thumb,
+            orig: {full: ph.full, thumb: ph.thumb, color: it.color}, photoChanged: false});
+}
+
+/* ============ ПОГОДА ============ */
+const seasonFromTemp = t => t >= 18 ? 'summer' : t >= 7 ? 'demi' : 'winter';
+const seasonFromMonth = () => { const m = new Date().getMonth(); return [11,0,1].includes(m) ? 'winter' : [5,6,7].includes(m) ? 'summer' : 'demi'; };
+const currentSeason = () => S.seasonOverride || (S.weather ? seasonFromTemp(S.weather.t) : seasonFromMonth());
+let weatherAsked = false;
+function ensureWeather() {
+  renderWeather();
+  const cached = JSON.parse(localStorage.getItem('weather') || 'null');
+  if (cached && Date.now() - cached.ts < 3 * 3600e3) { S.weather = cached; renderWeather(); return; }
+  if (!navigator.geolocation || weatherAsked) return;
+  weatherAsked = true;
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const {latitude: la, longitude: lo} = pos.coords;
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la.toFixed(2)}&longitude=${lo.toFixed(2)}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`);
+      const j = await r.json();
+      const mx = j.daily.temperature_2m_max[0], mn = j.daily.temperature_2m_min[0];
+      S.weather = {t: Math.round(mx * 0.65 + mn * 0.35), mx: Math.round(mx), mn: Math.round(mn),
+                   rain: j.daily.precipitation_probability_max[0] || 0, ts: Date.now()};
+      localStorage.setItem('weather', JSON.stringify(S.weather));
+      renderWeather();
+      if (S.current && !S.seasonOverride && !S.locked.size) suggest();
+    } catch { renderWeather(); }
+  }, () => renderWeather(), {timeout: 10000, maximumAge: 6 * 3600e3});
+}
+function renderWeather() {
+  const s = SEASONS.find(x => x.id === currentSeason()).name;
+  let txt;
+  if (S.seasonOverride) txt = `Сезон: <b>${s}</b> (вручную)`;
+  else if (S.weather) txt = `Сегодня <b>${S.weather.mn}…${S.weather.mx}°</b>${S.weather.rain >= 50 ? ' ☔' : ''} → <b>${s}</b>`;
+  else txt = `Сезон по календарю: <b>${s}</b>`;
+  $('#weather').innerHTML = txt + ' <span style="float:right">сменить ›</span>';
+  $('#occFilter').innerHTML = OCCS.map(o => `<button class="chip ${S.occ === o.id ? 'on' : ''}" data-o="${o.id}">${o.name}</button>`).join('');
+}
+
+/* ============ ПОДБОР ЛУКА (без AI, по правилам) ============ */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+function pool(cat, season, occId) {
+  const ev = OCC[occId];
+  const all = S.items.filter(i => i.cat === cat);
+  const bySeason = all.filter(i => !i.seasons.length || i.seasons.includes(season));
+  const fit = bySeason.filter(i => !i.occ.length || i.occ.some(o => ev.accept.includes(o)));
+  // для спорта/офиса не подсовываем вещи с чужими метками, для остальных — мягкий откат
+  if (fit.length || ['sport','office','party'].includes(occId)) return fit;
+  return bySeason;
+}
+function harmony(ids) {
+  const cols = ids.map(id => COLOR[itemById(id)?.color]).filter(Boolean);
+  const prints = cols.filter(c => c.id === 'print').length;
+  const accents = [...new Set(cols.filter(c => !c.neutral && c.id !== 'print').map(c => c.id))];
+  let s = 0;
+  if (prints > 1) s -= 4;                 // два принта — перебор
+  if (prints === 1) s += accents.length === 0 ? 2 : -1.5 * accents.length;
+  const strict = accents.filter(id => !COLOR[id].softNeutral);
+  if (strict.length === 0) s += 2;        // нейтральная база — всегда ок
+  else if (strict.length === 1) s += 3;   // один акцент — идеально
+  else if (strict.length === 2) {
+    let d = Math.abs(COLOR[strict[0]].hue - COLOR[strict[1]].hue); d = Math.min(d, 360 - d);
+    s += d < 45 ? 2 : (d > 140 ? 1 : -1.5);
+  } else s -= 3;
+  const uniq = new Set(cols.map(c => c.id));
+  if (cols.length >= 3 && uniq.size === 1 && !['black','white'].includes(cols[0].id)) s -= 0.5;
+  return {s, accents: strict.length + prints};
+}
+function scoreOutfit(ids, occId) {
+  const ev = OCC[occId];
+  const h = harmony(ids);
+  let s = h.s;
+  if (h.accents === 0) s += ev.neutral; else s += ev.accent - (occId === 'office' ? 1.2 * (h.accents - 1) : 0);
+  for (const id of ids) {
+    const it = itemById(id);
+    if (S.locked.has(id)) continue;
+    const d = daysAgo(it.lastWorn);
+    if (d < 2) s -= 2.5; else if (d < 5) s -= 1.2; else if (d < 10) s -= .4;
+    if (it.occ.includes(occId)) s += .8;
+  }
+  for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++)
+    if (S.dislikes.has(pairKey(ids[a], ids[b]))) s -= 3;
+  if (S.shown.includes(ids.slice().sort().join('|'))) s -= 5;
+  return s + Math.random() * 1.8;
+}
+function buildCandidate(season, occId) {
+  const ev = OCC[occId];
+  const L = [...S.locked].map(itemById).filter(Boolean);
+  const lockedCat = c => L.find(i => i.cat === c);
+  const P = c => lockedCat(c) ? [lockedCat(c)] : pool(c, season, occId);
+  const out = [];
+  const tops = P('top'), bottoms = P('bottom'), dresses = P('dress');
+  const canSplit = tops.length && bottoms.length;
+  let useDress;
+  if (lockedCat('dress')) useDress = true;
+  else if (lockedCat('top') || lockedCat('bottom')) useDress = false;
+  else useDress = dresses.length && (!canSplit || Math.random() < ev.dress);
+  if (useDress) out.push(pick(dresses));
+  else if (canSplit) out.push(pick(tops), pick(bottoms));
+  else return null;
+  const cold = season !== 'summer' || (S.weather && S.weather.mn < 14);
+  const outers = P('outer');
+  if (outers.length && !ev.noOuter && (lockedCat('outer') || cold || Math.random() < (ev.outer || 0))) out.push(pick(outers));
+  if (!ev.noShoes) { const p = P('shoes'); if (p.length) out.push(pick(p)); }
+  const bags = P('bag'); if (bags.length && (lockedCat('bag') || Math.random() < ev.bag)) out.push(pick(bags));
+  const acc = P('acc'); if (acc.length && (lockedCat('acc') || Math.random() < ev.acc)) out.push(pick(acc));
+  return out.map(i => i.id);
+}
+function remember(ids) { S.shown.push(ids.slice().sort().join('|')); if (S.shown.length > 15) S.shown.shift(); }
+function suggest() {
+  const season = currentSeason();
+  let best = null, bs = -1e9;
+  for (let k = 0; k < 300; k++) {
+    const c = buildCandidate(season, S.occ); if (!c) break;
+    const sc = scoreOutfit(c, S.occ); if (sc > bs) { bs = sc; best = c; }
+  }
+  S.current = best; if (best) remember(best);
+  renderOutfit();
+}
+// Рандом: любой допустимый образ под сезон и повод, без оценки сочетаемости
+function randomize() {
+  const c = buildCandidate(currentSeason(), S.occ);
+  S.current = c; if (c) remember(c);
+  renderOutfit();
+}
+function renderOutfit() {
+  const el = $('#outfit');
+  const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
+  const off = !S.current;
+  ['#btnDislike', '#btnWear'].forEach(b => $(b).disabled = off);
+  if (off) {
+    el.innerHTML = `<div class="msg">${hasBase
+      ? `Для «${OCC[S.occ].name}» в этот сезон пока нечего подобрать.<br>Отметь у вещей повод «${OCC[S.occ].name}» или проверь сезоны.`
+      : 'Добавь хотя бы одну вещь <b>Верх</b> и одну <b>Низ</b> (или <b>Платье</b>) — и я начну подбирать.'}</div>`;
+    return;
+  }
+  el.innerHTML = renderPieces(S.current, true);
+}
+function renderPieces(ids, lockable) {
+  const order = ['outer', 'dress', 'top', 'bottom', 'shoes', 'bag', 'acc'];
+  const items = ids.map(itemById).filter(Boolean).sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
+  return items.map(it => `<button class="piece ${lockable && S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}">
+     <img src="${thumbUrl(it.id)}" alt=""><span class="tag">${CAT[it.cat].name}</span></button>`).join('');
+}
+async function wear(ids) {
+  const o = {id: uid(), date: today(), ts: Date.now(), items: ids.slice()};
+  await DB.put('outfits', o); S.outfits.unshift(o);
+  const now = new Date().toISOString();
+  for (const id of ids) {
+    const it = itemById(id); if (!it) continue;
+    it.lastWorn = now; it.worn = (it.worn || 0) + 1; await DB.put('items', it);
+  }
+  S.locked.clear();
+  toast('Отличный выбор! Записала в историю 💛');
+}
+async function dislikeCurrent() {
+  if (!S.current) return;
+  const ids = S.current, main = ['top','bottom','dress','outer'];
+  for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+    const A = itemById(ids[a]), B = itemById(ids[b]);
+    if (main.includes(A.cat) || main.includes(B.cat)) S.dislikes.add(pairKey(ids[a], ids[b]));
+  }
+  await DB.put('kv', [...S.dislikes], 'dislikes');
+  toast('Поняла, такое больше не предлагаю');
+  suggest();
+}
+
+/* ============ AI-СТИЛИСТ (чат) ============ */
+function aiContext() {
+  return {
+    weather: S.weather, season: SEASONS.find(s => s.id === currentSeason()).name,
+    wardrobe: S.items.map(i => ({id: i.id, type: CAT[i.cat].name, color: COLOR[i.color]?.name,
+      seasons: i.seasons.map(s => SEASONS.find(x => x.id === s).name),
+      occasions: i.occ.map(o => OCC[o]?.name).filter(Boolean), note: i.note || undefined,
+      worn_days_ago: i.lastWorn ? Math.round(daysAgo(i.lastWorn)) : null})),
+    history: S.outfits.slice(0, 7).map(o => ({date: o.date, items: o.items})),
+  };
+}
+function renderChat() {
+  const on = AI.enabled;
+  $('#chatOff').classList.toggle('hidden', on);
+  $('#chatOn').classList.toggle('hidden', !on);
+  if (!on) return;
+  const log = S.chat.length ? S.chat : [{role: 'assistant', content: 'Привет! Я твой стилист 💛 Расскажи, куда собираешься — подберу образ из твоих вещей.', outfit_ids: []}];
+  $('#chatLog').innerHTML = log.map((m, i) => {
+    if (m.role === 'user') return `<div class="msg-b user">${esc(m.content)}</div>`;
+    if (m.role === 'error') return `<div class="msg-b err">${esc(m.content)}</div>`;
+    const look = (m.outfit_ids || []).filter(id => S.thumbs.has(id));
+    return `<div class="msg-b bot">${esc(m.content)}${look.length ? `
+      <div class="look">${look.map(id => `<img src="${thumbUrl(id)}" alt="">`).join('')}</div>
+      <div class="look-act"><button class="btn" data-show="${i}">Открыть</button><button class="btn accent" data-wear="${i}">Надеваю ✓</button></div>` : ''}</div>`;
+  }).join('') + (chatBusy ? '<div class="msg-b bot typing">печатает…</div>' : '');
+  $('#chatQuick').innerHTML = S.chat.length ? '' : ['Что надеть сегодня?', 'Корпоратив вечером', 'Офис, важная встреча', 'Прогулка в парке', 'Чего мне не хватает в гардеробе?']
+    .map(q => `<button class="chip" data-q="${esc(q)}">${q}</button>`).join('');
+  $('#chatSend').disabled = chatBusy;
+  window.scrollTo(0, document.body.scrollHeight);
+}
+let chatBusy = false;
+async function sendChat(text) {
+  text = text.trim(); if (!text || chatBusy) return;
+  S.chat.push({role: 'user', content: text});
+  chatBusy = true; renderChat();
+  try {
+    const history = S.chat.filter(m => m.role !== 'error').map(m => ({role: m.role, content: m.content}));
+    const r = await AI.chat(history, aiContext());
+    S.chat.push({role: 'assistant', content: r.reply, outfit_ids: r.outfit_ids});
+  } catch (e) {
+    S.chat.push({role: 'error', content: 'Ошибка: ' + e.message});
+  }
+  if (S.chat.length > 60) S.chat = S.chat.slice(-60);
+  DB.put('kv', S.chat, 'chat');
+  chatBusy = false; renderChat();
+}
+
+/* ============ ИСТОРИЯ ============ */
+function renderHistory() {
+  if (!S.outfits.length) { $('#history').innerHTML = '<div class="empty">Здесь появятся луки, которые ты отметишь «Надеваю ✓».</div>'; return; }
+  const fmt = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', {weekday:'short', day:'numeric', month:'long'});
+  $('#history').innerHTML = S.outfits.map(o => `<div class="day"><div class="d">${fmt(o.date)}</div><div class="row">
+    ${o.items.filter(id => S.thumbs.has(id)).map(id => `<img src="${thumbUrl(id)}" alt="">`).join('')}</div></div>`).join('');
+}
+
+/* ============ РЕЗЕРВНАЯ КОПИЯ ============ */
+const blob2data = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+async function exportBackup() {
+  toast('Готовлю копию…');
+  const photos = {};
+  for (const it of S.items) { const p = await DB.get('photos', it.id); if (p?.full) photos[it.id] = await blob2data(p.full); }
+  const data = {app: 'wardrobe', v: 1, at: new Date().toISOString(), items: S.items, outfits: S.outfits,
+                dislikes: [...S.dislikes], photos};
+  const name = `garderob-${today()}.json`;
+  const file = new File([JSON.stringify(data)], name, {type: 'application/json'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file], title: 'Гардероб — резервная копия'}); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function importBackup(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { toast('Это не файл копии'); return; }
+  if (data.app !== 'wardrobe') { toast('Это не файл копии гардероба'); return; }
+  if (!confirm(`В копии ${data.items.length} вещей. Заменить текущий гардероб?`)) return;
+  toast('Восстанавливаю…');
+  await DB.clear('items'); await DB.clear('photos'); await DB.clear('outfits');
+  S.thumbs.forEach(u => URL.revokeObjectURL(u)); S.thumbs.clear();
+  for (const it of data.items) {
+    const src = data.photos[it.id]; if (!src) continue;
+    const full = await (await fetch(src)).blob();
+    const thumb = await resize(await loadImage(full), 480, .78);
+    await DB.put('items', it); await DB.put('photos', {full, thumb}, it.id);
+  }
+  for (const o of data.outfits || []) await DB.put('outfits', o);
+  await DB.put('kv', data.dislikes || [], 'dislikes');
+  await loadAll(); S.current = null; S.locked.clear();
+  renderWardrobe(); $('#dlgMenu').close(); toast('Готово ✓');
+}
+
+/* ============ СОБЫТИЯ ============ */
+function bind() {
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+  document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && d.id !== 'dlgItem') d.close(); }));
+  $('#dlgItem').addEventListener('cancel', e => e.preventDefault()); // не закрывать «назад» посреди очереди
+
+  $('#fab').onclick = () => $('#dlgAdd').showModal();
+  $('#addCamera').onclick = () => { $('#dlgAdd').close(); $('#fileCamera').click(); };
+  $('#addGallery').onclick = () => { $('#dlgAdd').close(); $('#fileGallery').click(); };
+  for (const id of ['#fileCamera', '#fileGallery']) $(id).onchange = e => { if (e.target.files.length) startQueue(e.target.files); e.target.value = ''; };
+
+  $('#catFilter').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { S.filter = b.dataset.f; renderWardrobe(); } };
+  $('#grid').onclick = e => { const b = e.target.closest('[data-id]'); if (b) editExisting(b.dataset.id); };
+
+  const onChip = (sel, fn) => $(sel).onclick = e => { const b = e.target.closest('[data-v]'); if (b && editing) { fn(b.dataset.v); renderItemForm(); } };
+  const toggle = (arr, v) => arr.includes(v) ? arr.splice(arr.indexOf(v), 1) : arr.push(v);
+  onChip('#itemCat', v => editing.item.cat = v);
+  onChip('#itemColor', v => editing.item.color = v);
+  onChip('#itemSeason', v => toggle(editing.item.seasons, v));
+  onChip('#itemOcc', v => toggle(editing.item.occ, v));
+  $('#btnCut').onclick = cutCurrent;
+  $('#btnOrig').onclick = restoreOrig;
+  $('#itemSave').onclick = saveItem;
+  $('#itemDelete').onclick = deleteItem;
+  $('#itemCancel').onclick = () => { const wasNew = editing?.isNew; closeItem(); if (wasNew) nextInQueue(); };
+
+  $('#occFilter').onclick = e => { const b = e.target.closest('[data-o]'); if (b) { S.occ = b.dataset.o; renderWeather(); suggest(); } };
+  $('#weather').onclick = () => {
+    const seq = [null, 'summer', 'demi', 'winter'];
+    S.seasonOverride = seq[(seq.indexOf(S.seasonOverride) + 1) % seq.length];
+    renderWeather(); suggest();
+  };
+  $('#outfit').onclick = e => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    const id = b.dataset.id, cat = itemById(id).cat;
+    if (S.locked.has(id)) S.locked.delete(id);
+    else {
+      for (const l of [...S.locked]) {
+        const lc = itemById(l)?.cat;
+        if (lc === cat || (cat === 'dress' && ['top','bottom'].includes(lc)) || (lc === 'dress' && ['top','bottom'].includes(cat))) S.locked.delete(l);
+      }
+      S.locked.add(id);
+    }
+    renderOutfit();
+  };
+  $('#btnNext').onclick = suggest;
+  $('#btnRandom').onclick = randomize;
+  $('#btnWear').onclick = () => S.current && wear(S.current);
+  $('#btnDislike').onclick = dislikeCurrent;
+
+  // чат
+  $('#chatForm').onsubmit = e => { e.preventDefault(); const v = $('#chatInput').value; $('#chatInput').value = ''; sendChat(v); };
+  $('#chatQuick').onclick = e => { const b = e.target.closest('[data-q]'); if (b) sendChat(b.dataset.q); };
+  $('#chatLog').onclick = e => {
+    const s = e.target.closest('[data-show]'), w = e.target.closest('[data-wear]');
+    const m = S.chat[(s || w)?.dataset.show ?? (s || w)?.dataset.wear];
+    if (!m) return;
+    if (w) wear(m.outfit_ids);
+    if (s) { S.current = m.outfit_ids.slice(); S.locked.clear(); showView('outfit'); }
+  };
+
+  // меню / настройки
+  $('#btnMenu').onclick = async () => {
+    let usage = '';
+    if (navigator.storage?.estimate) { const e = await navigator.storage.estimate(); usage = ` · занято ${(e.usage / 1048576).toFixed(0)} МБ`; }
+    $('#stats').textContent = `Вещей: ${S.items.length} · луков в истории: ${S.outfits.length}${usage}`;
+    $('#optCut').checked = autoCut();
+    const c = AI.cfg; $('#aiProvider').value = c.provider || ''; $('#aiKey').value = c.key || ''; $('#aiModel').value = c.model || '';
+    $('#aiModel').placeholder = `Модель (по умолчанию ${AI.defaults[c.provider || 'anthropic']})`;
+    $('#dlgMenu').showModal();
+  };
+  $('#optCut').onchange = e => localStorage.setItem('autoCut', e.target.checked ? '1' : '0');
+  $('#aiProvider').onchange = e => $('#aiModel').placeholder = `Модель (по умолчанию ${AI.defaults[e.target.value || 'anthropic']})`;
+  $('#aiSave').onclick = () => {
+    AI.cfg = {provider: $('#aiProvider').value, key: $('#aiKey').value.trim(), model: $('#aiModel').value.trim()};
+    toast(AI.enabled ? 'AI-стилист включён 💬' : 'AI-стилист выключен');
+    $('#dlgMenu').close();
+  };
+  $('#btnExport').onclick = exportBackup;
+  $('#btnImport').onclick = () => $('#fileImport').click();
+  $('#fileImport').onchange = e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ''; };
+}
+
+/* ============ СТАРТ ============ */
+(async () => {
+  await DB.open();
+  if (navigator.storage?.persist) navigator.storage.persist(); // просим браузер не чистить данные
+  await loadAll();
+  bind(); renderWardrobe();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+})();

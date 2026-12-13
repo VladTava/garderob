@@ -1,0 +1,148 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f1ec">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Гардероб">
+<title>Гардероб</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Гардероб</h1>
+  <button id="btnMenu" class="icon-btn" aria-label="Меню">⋯</button>
+</header>
+
+<main>
+  <!-- ГАРДЕРОБ -->
+  <section id="view-wardrobe" class="view active">
+    <div class="chips" id="catFilter"></div>
+    <div id="emptyWardrobe" class="empty hidden">
+      <p>Пока пусто.</p>
+      <p>Нажми <b>＋</b> и сфоткай вещь — или выбери сразу несколько фото из галереи.</p>
+    </div>
+    <div class="grid" id="grid"></div>
+    <button id="fab" class="fab" aria-label="Добавить вещь">＋</button>
+  </section>
+
+  <!-- ПОДОБРАТЬ ЛУК -->
+  <section id="view-outfit" class="view">
+    <div class="weather" id="weather">Погода: определяю…</div>
+    <div class="chips" id="occFilter"></div>
+    <div class="outfit" id="outfit"></div>
+    <p class="hint" id="outfitHint">Нажми на вещь, чтобы закрепить её 📌 — остальное подберётся под неё.</p>
+    <div class="actions two">
+      <button id="btnNext" class="btn primary big">✨ Подобрать</button>
+      <button id="btnRandom" class="btn big">🎲 Рандом</button>
+    </div>
+    <div class="actions two">
+      <button id="btnDislike" class="btn">Не то 👎</button>
+      <button id="btnWear" class="btn accent">Надеваю ✓</button>
+    </div>
+  </section>
+
+  <!-- ИСТОРИЯ -->
+  <section id="view-history" class="view">
+    <div id="history"></div>
+  </section>
+
+  <!-- AI-СТИЛИСТ -->
+  <section id="view-chat" class="view">
+    <div id="chatOff" class="empty">
+      <p>Здесь будет личный AI-стилист: с ним можно болтать, описать событие («свадьба подруги в субботу, +12, дождь»), и он сам соберёт образ из твоих вещей.</p>
+      <p>Чтобы включить — вставь API-ключ в <b>⋯ → AI-стилист</b>.</p>
+    </div>
+    <div id="chatOn" class="hidden">
+      <div id="chatLog" class="chat-log"></div>
+      <div class="chat-quick" id="chatQuick"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" class="input" placeholder="Напиши стилисту…" autocomplete="off">
+        <button class="btn primary" id="chatSend">➤</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="wardrobe" class="active"><span>👗</span>Вещи</button>
+  <button data-view="outfit"><span>✨</span>Лук</button>
+  <button data-view="chat"><span>💬</span>Стилист</button>
+  <button data-view="history"><span>📅</span>История</button>
+</nav>
+
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileGallery" accept="image/*" multiple hidden>
+<input type="file" id="fileImport" accept=".json,application/json" hidden>
+
+<!-- Диалог: источник фото -->
+<dialog id="dlgAdd" class="sheet">
+  <h2>Добавить вещь</h2>
+  <button class="btn big" id="addCamera">📷 Сфотографировать</button>
+  <button class="btn big" id="addGallery">🖼 Выбрать из галереи</button>
+  <button class="btn ghost" data-close>Отмена</button>
+</dialog>
+
+<!-- Диалог: карточка вещи -->
+<dialog id="dlgItem" class="sheet tall">
+  <div class="photo-wrap">
+    <img id="itemPhoto" class="item-photo" alt="">
+    <div id="cutStatus" class="cut-status hidden"></div>
+  </div>
+  <div class="actions two" id="cutBtns">
+    <button class="btn" id="btnCut">✂️ Вырезать фон</button>
+    <button class="btn" id="btnOrig">↺ Оригинал</button>
+  </div>
+  <div class="queue hidden" id="queueInfo"></div>
+  <label class="lbl">Что это</label>
+  <div class="chips wrap" id="itemCat"></div>
+  <label class="lbl">Цвет <small>(определился сам — поправь, если что)</small></label>
+  <div class="colors" id="itemColor"></div>
+  <label class="lbl">Сезон <small>(не отмечено — любой)</small></label>
+  <div class="chips wrap" id="itemSeason"></div>
+  <label class="lbl">Куда <small>(не отмечено — куда угодно)</small></label>
+  <div class="chips wrap" id="itemOcc"></div>
+  <label class="lbl">Заметка</label>
+  <input id="itemNote" class="input" placeholder="напр. «Zara, любимая»">
+  <div class="actions two">
+    <button class="btn danger" id="itemDelete">Удалить</button>
+    <button class="btn primary" id="itemSave">Сохранить</button>
+  </div>
+  <button class="btn ghost" id="itemCancel">Отмена</button>
+</dialog>
+
+<!-- Меню -->
+<dialog id="dlgMenu" class="sheet">
+  <h2>Настройки</h2>
+  <p class="small" id="stats"></p>
+  <button class="btn big" id="btnExport">💾 Сохранить резервную копию</button>
+  <button class="btn big" id="btnImport">📂 Восстановить из копии</button>
+  <p class="small">Копию сохрани в iCloud / Google Диск / Telegram «Избранное» — это и есть облако. Если телефон потеряется, всё восстановится из файла.</p>
+  <label class="toggle"><input type="checkbox" id="optCut"> Автоматически вырезать фон у новых фото</label>
+  <p class="small">Первый раз скачивается нейросеть (~40 МБ, лучше по Wi-Fi), дальше работает без интернета и бесплатно.</p>
+
+  <h2 style="margin-top:10px">AI-стилист <small class="small">(необязательно)</small></h2>
+  <select id="aiProvider" class="input">
+    <option value="">Выключен</option>
+    <option value="anthropic">Claude (Anthropic)</option>
+    <option value="openai">ChatGPT (OpenAI)</option>
+  </select>
+  <form onsubmit="return false"><input id="aiKey" class="input" type="password" placeholder="API-ключ" autocomplete="off"></form>
+  <input id="aiModel" class="input" placeholder="Модель (можно не трогать)" autocomplete="off">
+  <button class="btn" id="aiSave">Сохранить AI-настройки</button>
+  <p class="small">Ключ хранится только на этом телефоне. Одно сообщение стилисту стоит примерно 1 цент.</p>
+  <button class="btn ghost" data-close>Закрыть</button>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script src="ai.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
