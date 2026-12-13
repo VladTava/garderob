@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -557,7 +557,7 @@ function renderOutfit() {
   const el = $('#outfit');
   const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
   const off = !S.current;
-  ['#btnDislike', '#btnWear', '#btnTryOn'].forEach(b => $(b).disabled = off);
+  ['#btnDislike', '#btnWear'].forEach(b => $(b).disabled = off);
   if (off) {
     el.innerHTML = `<div class="msg">${hasBase
       ? `Для «${OCC[S.occ].name}» в этот сезон пока нечего подобрать.<br>Отметь у вещей повод «${OCC[S.occ].name}» или проверь сезоны.`
@@ -576,22 +576,59 @@ function contentBox(img) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data;
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  const rows = new Array(h).fill(0), cols = new Array(w).fill(0);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4;
-    if (d[i] < 232 || d[i+1] < 232 || d[i+2] < 232) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const i = (y * w + x) * 4, mn = Math.min(d[i], d[i+1], d[i+2]), mx = Math.max(d[i], d[i+1], d[i+2]);
+    // вещь = заметно темнее фона ИЛИ цветная; светло-серая тень (мягкая, без цвета) — не вещь
+    if (mn < 214 || (mx - mn > 16 && mn < 246)) { rows[y]++; cols[x]++; }
   }
-  if (x1 < x0) return {x: 0, y: 0, w: 1, h: 1};
+  const edge = (arr, need) => { let a = 0, b = arr.length - 1; while (a < b && arr[a] < need) a++; while (b > a && arr[b] < need) b--; return [a, b]; };
+  const [y0, y1] = edge(rows, Math.max(2, w * .04)), [x0, x1] = edge(cols, Math.max(2, h * .04));
+  if (y1 <= y0 || x1 <= x0) return {x: 0, y: 0, w: 1, h: 1};
   return {x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h};
 }
 // «реальная» ширина вещи (в условных метрах) — чтобы пропорции были как на человеке
 const REAL_W = {top: .56, bottom: .40, dress: .50, outer: .60, shoes: .26, bag: .30, acc: .16};
 function renderBoard(ids) {
   const items = ids.map(itemById).filter(Boolean);
-  return `<div class="board">${items.map(it => `<button class="piece ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" data-cat="${it.cat}" aria-label="${CAT[it.cat].name}">
+  return `<div class="board">${items.map(it => `<button class="piece ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" data-cat="${it.cat}" data-src="${thumbUrl(it.id)}" aria-label="${CAT[it.cat].name}">
      <img src="${thumbUrl(it.id)}" alt=""></button>`).join('')}</div>`;
 }
 let layoutSeq = 0;
+// Вырезаем вещь для раскладки: обрезаем по краям вещи и делаем белый фон прозрачным
+// (заливкой от краёв — белая вещь внутри контура не пропадает). Результат кэшируется.
+const CUTS = new Map();
+function cutPiece(im) {
+  const k = Math.min(1, 600 / Math.max(im.naturalWidth, im.naturalHeight));
+  const W0 = Math.round(im.naturalWidth * k), H0 = Math.round(im.naturalHeight * k);
+  const b = contentBox(im);
+  const cx = Math.max(0, Math.floor(b.x * W0) - 2), cy = Math.max(0, Math.floor(b.y * H0) - 2);
+  const cw = Math.min(W0 - cx, Math.ceil(b.w * W0) + 4), ch = Math.min(H0 - cy, Math.ceil(b.h * H0) + 4);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d', {willReadFrequently: true});
+  g.drawImage(im, cx / k, cy / k, cw / k, ch / k, 0, 0, cw, ch);
+  const id = g.getImageData(0, 0, cw, ch), d = id.data;
+  const bgLike = i => { const mn = Math.min(d[i], d[i+1], d[i+2]), mx = Math.max(d[i], d[i+1], d[i+2]); return mn >= 236 && mx - mn < 14; };
+  const seen = new Uint8Array(cw * ch), st = [];
+  for (let x = 0; x < cw; x++) st.push(x, (ch - 1) * cw + x);
+  for (let y = 0; y < ch; y++) st.push(y * cw, y * cw + cw - 1);
+  while (st.length) {
+    const p = st.pop(); if (seen[p]) continue; seen[p] = 1;
+    if (!bgLike(p * 4)) continue;
+    d[p * 4 + 3] = 0;
+    const x = p % cw, y = (p / cw) | 0;
+    if (x > 0) st.push(p - 1); if (x < cw - 1) st.push(p + 1); if (y > 0) st.push(p - cw); if (y < ch - 1) st.push(p + cw);
+  }
+  // мягкий край: полупрозрачность для светлых пикселей рядом с вырезанным фоном
+  for (let p = 0; p < cw * ch; p++) {
+    if (d[p * 4 + 3] === 0) continue;
+    const x = p % cw, y = (p / cw) | 0;
+    const near = (x > 0 && d[(p - 1) * 4 + 3] === 0) || (x < cw - 1 && d[(p + 1) * 4 + 3] === 0) || (y > 0 && d[(p - cw) * 4 + 3] === 0) || (y < ch - 1 && d[(p + cw) * 4 + 3] === 0);
+    if (near) d[p * 4 + 3] = 150;
+  }
+  g.putImageData(id, 0, 0);
+  return {url: c.toDataURL('image/png'), ar: ch / cw};
+}
 async function layoutBoard() {
   const board = $('#outfit .board'); if (!board) return;
   const seq = ++layoutSeq;
@@ -601,45 +638,47 @@ async function layoutBoard() {
   const P = {};
   for (const p of pieces) {
     const im = p.querySelector('img');
-    const key = p.dataset.id + '|' + im.src;
-    if (!BOX.has(key)) BOX.set(key, contentBox(im));
-    const bx = BOX.get(key);
-    // размер вещи в «метрах»: ширина по категории, высота — по пропорции на фото
-    const ar = (bx.h * im.naturalHeight) / (bx.w * im.naturalWidth);
+    const key = p.dataset.id + '|' + p.dataset.src;
+    if (!CUTS.has(key)) CUTS.set(key, cutPiece(im));
+    const cut = CUTS.get(key);
+    if (im.src !== cut.url) im.src = cut.url;
+    // размер вещи в «метрах»: ширина по категории, высота — по пропорции вещи
     const w = REAL_W[p.dataset.cat] || .4;
-    P[p.dataset.cat] = {el: p, im, bx, w, h: w * ar};
+    P[p.dataset.cat] = {el: p, w, h: w * cut.ar};
   }
   const BW = board.clientWidth, BH = board.clientHeight;
-  // центральная колонка: (верх + низ) или платье, затем обувь
+  // центральная колонка сверху вниз: (верх + низ) или платье, затем обувь — с нахлёстом, вплотную
   const col = [];
-  if (P.dress) col.push([P.dress]);
-  else { if (P.top) col.push([P.top]); if (P.bottom) col.push([P.bottom]); }
-  if (P.shoes) col.push([P.shoes]);
-  // перекрытие: часть высоты ПРЕДЫДУЩЕЙ вещи (верх заходит на пояс, низ — на обувь)
+  if (P.dress) col.push(P.dress);
+  else { if (P.top) col.push(P.top); if (P.bottom) col.push(P.bottom); }
+  if (P.shoes) col.push(P.shoes);
   let y = 0; const pos = [];
-  col.forEach(([it], i) => {
-    if (i > 0) { const prev = pos[i - 1].it; y -= prev.h * (prev === P.top ? .10 : prev === P.dress ? .02 : .03); }
+  col.forEach((it, i) => {
+    if (i > 0) {
+      const prev = col[i - 1];
+      if (it === P.shoes) y -= it.h * .35;           // обувь заходит под штанины/подол
+      else if (prev === P.top) y -= prev.h * .14;    // верх заходит на пояс
+    }
     pos.push({it, y}); y += it.h;
   });
   const totalH = Math.max(y, .01);
-  const colW = Math.max(...col.map(([it]) => it.w), .01);
-  const sideL = P.outer ? P.outer.w * .75 : 0, sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .8 : 0;
-  const s = Math.min(BH * .92 / totalH, BW * .96 / (colW + sideL + sideR));
+  const colW = Math.max(...col.map(it => it.w), .01);
+  const sideL = P.outer ? P.outer.w * .7 : 0, sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0;
+  const s = Math.min(BH * .94 / totalH, BW * .98 / (colW + sideL + sideR));
   const cx = BW / 2 + (sideL - sideR) * s / 2;
   const y0 = (BH - totalH * s) / 2;
   const place = (it, x, yy, z) => {
-    const w = it.w * s, h = it.h * s, el = it.el, im = it.im, b = it.bx;
-    Object.assign(el.style, {left: x + 'px', top: yy + 'px', width: w + 'px', height: h + 'px', zIndex: z});
-    Object.assign(im.style, {width: w / b.w + 'px', height: h / b.h + 'px', left: -b.x * w / b.w + 'px', top: -b.y * h / b.h + 'px'});
-    el.classList.add('ready');
+    Object.assign(it.el.style, {left: x + 'px', top: yy + 'px', width: it.w * s + 'px', height: it.h * s + 'px', zIndex: z});
+    it.el.classList.add('ready');
   };
-  const z = {top: 4, bottom: 3, dress: 3, shoes: 2, outer: 1, bag: 6, acc: 7};
+  const z = {outer: 1, bottom: 2, dress: 2, shoes: 3, top: 4, bag: 6, acc: 7};
   for (const {it, y: yy} of pos) place(it, cx - it.w * s / 2, y0 + yy * s, z[it.el.dataset.cat]);
   const colLeft = cx - colW * s / 2, colRight = cx + colW * s / 2;
-  const topY = y0, hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .35 : totalH * .4)) * s;
-  if (P.outer) place(P.outer, Math.max(4, colLeft - P.outer.w * s * .78), topY, z.outer);
-  if (P.bag) place(P.bag, Math.min(BW - P.bag.w * s - 4, colRight - P.bag.w * s * .2), hipY - P.bag.h * s * .25, z.bag);
-  if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s - 4, colRight - P.acc.w * s * .1), topY, z.acc);
+  const topY = y0;
+  const hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .4 : totalH * .4)) * s;
+  if (P.outer) place(P.outer, Math.max(0, colLeft - P.outer.w * s * .7), topY, z.outer);      // пальто сзади, слева
+  if (P.bag) place(P.bag, Math.min(BW - P.bag.w * s, colRight - P.bag.w * s * .15), hipY - P.bag.h * s * .1, z.bag); // сумка у бедра
+  if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s, colRight - P.acc.w * s * .2), topY, z.acc);
 }
 window.addEventListener('resize', () => layoutBoard());
 

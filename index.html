@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -50,7 +50,7 @@
       <button id="btnDislike" class="btn">Не то 👎</button>
       <button id="btnWear" class="btn accent">Надеваю ✓</button>
     </div>
-    <div class="actions">
+    <div class="actions hidden">
       <button id="btnTryOn" class="btn big">👗 Примерить на меня (AI)</button>
     </div>
   </section>
@@ -155,6 +155,7 @@
   <select id="imgModel" class="input"></select>
   <label class="toggle"><input type="checkbox" id="imgAuto"> Улучшать каждое новое фото автоматически</label>
   <button class="btn" id="imgSave">Сохранить</button>
+  <div class="hidden">
   <div class="selfie-row">
     <img id="selfiePrev" class="selfie-prev hidden" alt="">
     <button class="btn" id="btnSelfie">📸 Моё фото для примерки</button>
@@ -164,6 +165,7 @@
     <button class="btn" id="btnSelfieOrig">↺ Оригинал</button>
   </div>
   <p class="small">Фото в полный рост, стоя прямо, в облегающей одежде, на светлом фоне — тогда примерка выйдет точнее. Фото уходит в Google только при нажатии «Примерить».</p>
+  </div>
   <p class="small">AI перерисует вещь: разгладит, ровно, на белом фоне, как в интернет-магазине. ≈3–4 цента за фото. Зажми фото, чтобы сравнить с оригиналом.</p>
 
   <h2 style="margin-top:10px">AI-стилист <small class="small">(необязательно)</small></h2>
@@ -182,7 +184,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="ai.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="ai.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
