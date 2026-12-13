@@ -1,4 +1,5 @@
 'use strict';
+const APP_VERSION = 6;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -345,6 +346,7 @@ function cutCurrent() {
   return runPhotoJob('cut', (ed, status) => removeBg(ed.orig.full, status));
 }
 function enhanceCurrent() {
+  if (!IMG.enabled) { toast('Вставь ключ Gemini: ⋯ → «Улучшение фото»'); return; }
   if (editing?.busy === 'ai') return;   // AI можно запустить поверх вырезания фона
   return runPhotoJob('ai', async (ed, status) => {
     status('✨ AI приводит фото в порядок… (~10–20 сек)');
@@ -367,7 +369,6 @@ function restoreOrig() {
 function renderCutBtns() {
   $('#btnOrig').classList.toggle('hidden', !editing.cut);
   $('#btnCut').classList.toggle('hidden', !!editing.cut);
-  $('#btnEnh').classList.toggle('hidden', !IMG.enabled);
   $('#btnEnh').disabled = editing.busy === 'ai';
   $('#btnEnh').textContent = editing.cut === 'ai' ? '✨ Ещё вариант' : '✨ Улучшить (AI)';
 }
@@ -793,7 +794,7 @@ function bind() {
   $('#btnMenu').onclick = async () => {
     let usage = '';
     if (navigator.storage?.estimate) { const e = await navigator.storage.estimate(); usage = ` · занято ${(e.usage / 1048576).toFixed(0)} МБ`; }
-    $('#stats').textContent = `Вещей: ${S.items.length} · луков в истории: ${S.outfits.length}${usage}`;
+    $('#stats').textContent = `Версия ${APP_VERSION} · вещей: ${S.items.length} · луков в истории: ${S.outfits.length}${usage}`;
     $('#optCut').checked = autoCut();
     const c = AI.cfg; $('#aiProvider').value = c.provider || ''; $('#aiKey').value = c.key || ''; $('#aiModel').value = c.model || '';
     $('#aiModel').placeholder = `Модель (по умолчанию ${AI.defaults[c.provider || 'anthropic']})`;
@@ -808,6 +809,18 @@ function bind() {
     AI.cfg = {provider: $('#aiProvider').value, key: $('#aiKey').value.trim(), model: $('#aiModel').value.trim()};
     toast(AI.enabled ? 'AI-стилист включён 💬' : 'AI-стилист выключен');
     $('#dlgMenu').close();
+  };
+  const saveImgCfg = () => { IMG.cfg = {key: $('#imgKey').value.trim(), model: $('#imgModel').value, auto: $('#imgAuto').checked}; };
+  for (const id of ['#imgKey', '#imgModel', '#imgAuto']) $(id).addEventListener('change', saveImgCfg);
+  $('#imgKey').addEventListener('input', saveImgCfg);
+  // принудительное обновление: сносим офлайн-кэш приложения (вещи и фото НЕ трогаем)
+  $('#btnUpdate').onclick = async () => {
+    toast('Обновляю…');
+    try {
+      for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister();
+      for (const k of await caches.keys()) if (k.startsWith('shell-')) await caches.delete(k);
+    } catch {}
+    location.replace(location.pathname + '?u=' + Date.now());
   };
   $('#imgSave').onclick = () => {
     IMG.cfg = {key: $('#imgKey').value.trim(), model: $('#imgModel').value, auto: $('#imgAuto').checked};

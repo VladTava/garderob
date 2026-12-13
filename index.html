@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -126,6 +126,7 @@
 <dialog id="dlgMenu" class="sheet">
   <h2>Настройки</h2>
   <p class="small" id="stats"></p>
+  <button class="btn big primary" id="btnEnhAll">✨ Улучшить все фото (AI)</button>
   <button class="btn big" id="btnExport">💾 Сохранить резервную копию</button>
   <button class="btn big" id="btnImport">📂 Восстановить из копии</button>
   <p class="small">Копию сохрани в iCloud / Google Диск / Telegram «Избранное» — это и есть облако. Если телефон потеряется, всё восстановится из файла.</p>
@@ -137,7 +138,6 @@
   <select id="imgModel" class="input"></select>
   <label class="toggle"><input type="checkbox" id="imgAuto"> Улучшать каждое новое фото автоматически</label>
   <button class="btn" id="imgSave">Сохранить</button>
-  <button class="btn" id="btnEnhAll">✨ Улучшить все фото, которые уже есть</button>
   <p class="small">AI перерисует вещь: разгладит, ровно, на белом фоне, как в интернет-магазине. ≈3–4 цента за фото. Зажми фото, чтобы сравнить с оригиналом.</p>
 
   <h2 style="margin-top:10px">AI-стилист <small class="small">(необязательно)</small></h2>
@@ -150,12 +150,13 @@
   <input id="aiModel" class="input" placeholder="Модель (можно не трогать)" autocomplete="off">
   <button class="btn" id="aiSave">Сохранить AI-настройки</button>
   <p class="small">Ключ хранится только на этом телефоне. Одно сообщение стилисту стоит примерно 1 цент.</p>
+  <button class="btn" id="btnUpdate">🔄 Обновить приложение</button>
   <button class="btn ghost" data-close>Закрыть</button>
 </dialog>
 
 <div id="toast" class="toast"></div>
 
-<script src="ai.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="ai.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
