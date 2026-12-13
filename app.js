@@ -470,13 +470,15 @@ function renderOutfit() {
       : 'Добавь хотя бы одну вещь <b>Верх</b> и одну <b>Низ</b> (или <b>Платье</b>) — и я начну подбирать.'}</div>`;
     return;
   }
-  el.innerHTML = renderPieces(S.current, true);
+  el.innerHTML = renderBoard(S.current);
 }
-function renderPieces(ids, lockable) {
-  const order = ['outer', 'dress', 'top', 'bottom', 'shoes', 'bag', 'acc'];
-  const items = ids.map(itemById).filter(Boolean).sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
-  return items.map(it => `<button class="piece ${lockable && S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}">
-     <img src="${thumbUrl(it.id)}" alt=""><span class="tag">${CAT[it.cat].name}</span></button>`).join('');
+// Раскладка «на манекене»: каждая категория на своём месте (позиции — в style.css, .slot-*)
+function renderBoard(ids) {
+  const items = ids.map(itemById).filter(Boolean);
+  const has = c => items.some(i => i.cat === c);
+  const cls = ['board', has('outer') ? 'with-outer' : '', has('bag') || has('acc') ? 'with-side' : ''].join(' ');
+  return `<div class="${cls}">${items.map(it => `<button class="piece slot-${it.cat} ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" aria-label="${CAT[it.cat].name}">
+     <img src="${thumbUrl(it.id)}" alt=""></button>`).join('')}</div>`;
 }
 async function wear(ids) {
   const o = {id: uid(), date: today(), ts: Date.now(), items: ids.slice()};
