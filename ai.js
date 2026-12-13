@@ -86,3 +86,59 @@ const AI = {
     return JSON.parse(j.choices[0].message.content);
   },
 };
+
+/* ============ УЛУЧШЕНИЕ ФОТО (Gemini «Nano Banana») ============
+   Перерисовывает фото вещи как студийное: разглаживает, ровно, белый фон, «невидимый манекен».
+   Ключ — в Настройках, хранится только на телефоне. ~$0.03-0.04 за фото. */
+const IMG = {
+  models: [
+    {id: 'gemini-nano-banana-2.1',       name: 'Nano Banana 2.1 — лучше (≈10 сек)'},
+    {id: 'gemini-3.1-flash-lite-image',  name: 'Nano Banana 2 Lite — быстрее, хуже'},
+    {id: 'gemini-3-pro-image',           name: 'Nano Banana Pro — лучшее качество, ×4 дороже'},
+  ],
+  get cfg() { return JSON.parse(localStorage.getItem('img') || '{}'); },
+  set cfg(v) { localStorage.setItem('img', JSON.stringify(v)); },
+  get enabled() { return !!this.cfg.key; },
+
+  subject: {
+    top:    ['top (t-shirt / blouse / sweater)', 'shown on an invisible ghost mannequin (natural 3D body shape, no person, no mannequin, no hanger visible)'],
+    bottom: ['bottom (trousers / jeans / skirt)', 'shown on an invisible ghost mannequin (natural 3D shape, no person, no mannequin visible)'],
+    dress:  ['dress / jumpsuit', 'shown on an invisible ghost mannequin (natural 3D body shape, no person, no mannequin, no hanger visible)'],
+    outer:  ['outerwear (jacket / coat / blazer)', 'shown on an invisible ghost mannequin, closed or neatly open as in the photo (no person, no mannequin, no hanger visible)'],
+    shoes:  ['pair of shoes', 'both shoes neatly placed side by side, slight three-quarter front view, clean and polished'],
+    bag:    ['bag', 'standing upright with its natural full shape, handles/strap arranged neatly'],
+    acc:    ['accessory', 'neatly arranged flat lay'],
+  },
+  prompt(cat) {
+    const [what, how] = this.subject[cat] || this.subject.top;
+    return [
+      `Turn this photo into a clean professional e-commerce product photo of the SAME ${what}.`,
+      'Keep the item exactly as it is: same color and shade, fabric and texture, pattern/print, logos, buttons, zippers, seams, cut, length and proportions. Do not invent, add or remove any details.',
+      `Fix only the presentation: remove wrinkles and creases as if freshly ironed/steamed, make it neat and symmetrical, ${how}.`,
+      'If a person is wearing the item, remove the person completely. Remove any background objects and artifacts.',
+      'Pure white background (#FFFFFF), soft even studio lighting, very subtle soft shadow, front view, item centered and fully in frame with a small margin. No text, no watermark, no props.',
+    ].join('\n');
+  },
+
+  async enhance(blob, cat) {
+    const c = this.cfg;
+    const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
+    const model = c.model || this.models[0].id;
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: {'content-type': 'application/json', 'x-goog-api-key': c.key},
+      body: JSON.stringify({
+        contents: [{parts: [{text: this.prompt(cat)}, {inline_data: {mime_type: blob.type || 'image/jpeg', data: b64}}]}],
+        generationConfig: {responseModalities: ['IMAGE'], imageConfig: {aspectRatio: '3:4'}},
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || `Ошибка Gemini ${r.status}`);
+    const parts = j.candidates?.[0]?.content?.parts || [];
+    const img = parts.map(p => p.inlineData || p.inline_data).find(Boolean);
+    if (!img) throw new Error('Gemini не вернул картинку' + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : ''));
+    const bin = atob(img.data), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Blob([u8], {type: img.mimeType || img.mime_type || 'image/jpeg'});
+  },
+};

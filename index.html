@@ -97,6 +97,7 @@
   </div>
   <div class="actions two" id="cutBtns">
     <button class="btn" id="btnCut">✂️ Вырезать фон</button>
+    <button class="btn" id="btnEnh">✨ Улучшить (AI)</button>
     <button class="btn" id="btnOrig">↺ Оригинал</button>
   </div>
   <div class="queue hidden" id="queueInfo"></div>
@@ -126,6 +127,13 @@
   <p class="small">Копию сохрани в iCloud / Google Диск / Telegram «Избранное» — это и есть облако. Если телефон потеряется, всё восстановится из файла.</p>
   <label class="toggle"><input type="checkbox" id="optCut"> Автоматически вырезать фон у новых фото</label>
   <p class="small">Первый раз скачивается нейросеть (~40 МБ, лучше по Wi-Fi), дальше работает без интернета и бесплатно.</p>
+
+  <h2 style="margin-top:10px">✨ Улучшение фото <small class="small">(Gemini, необязательно)</small></h2>
+  <form onsubmit="return false"><input id="imgKey" class="input" type="password" placeholder="Gemini API-ключ" autocomplete="off"></form>
+  <select id="imgModel" class="input"></select>
+  <label class="toggle"><input type="checkbox" id="imgAuto"> Улучшать каждое новое фото автоматически</label>
+  <button class="btn" id="imgSave">Сохранить</button>
+  <p class="small">AI перерисует вещь: разгладит, ровно, на белом фоне, как в интернет-магазине. ≈3–4 цента за фото. Зажми фото, чтобы сравнить с оригиналом.</p>
 
   <h2 style="margin-top:10px">AI-стилист <small class="small">(необязательно)</small></h2>
   <select id="aiProvider" class="input">

@@ -174,8 +174,24 @@ async function removeBg(blob, onStatus) {
   for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2)
     if (a[(y * c.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 <= x0 || y1 <= y0) throw new Error('Не нашёл вещь на фото');
-  const color = detectColor(c, true);
-  // кладём на белый фон 3:4 с полями
+  return frameOnWhite(c, x0, y0, x1, y1, detectColor(c, true));
+}
+// AI-фото уже на белом: обрезаем лишние белые поля, чтобы вещь плотно легла на «манекен»
+async function trimWhite(blob) {
+  const img = await loadImage(blob);
+  const c = document.createElement('canvas'); c.width = W(img); c.height = H(img);
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
+    const i = (y * c.width + x) * 4;
+    if (d[i] < 228 || d[i+1] < 228 || d[i+2] < 228) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 <= x0 || y1 <= y0) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+  return frameOnWhite(c, x0, y0, x1, y1, detectColor(img, false));
+}
+// кладём область (x0..x1, y0..y1) холста на белый фон 3:4 с полями
+async function frameOnWhite(c, x0, y0, x1, y1, color) {
   const bw = x1 - x0, bh = y1 - y0, pad = 0.08;
   let ow = bw * (1 + pad * 2), oh = bh * (1 + pad * 2);
   if (ow / oh > 3 / 4) oh = ow * 4 / 3; else ow = oh * 3 / 4;
@@ -244,7 +260,10 @@ async function nextInQueue() {
     const item = {id: uid(), cat: S.lastCat, color, seasons: [], occ: [], note: '',
                   created: Date.now(), lastWorn: null, worn: 0};
     openItem({item, isNew: true, full, thumb, orig: {full, thumb, color}, photoChanged: true});
-    if (autoCut()) cutCurrent();
+    // AI-улучшение само делает белый фон; если его нет — бесплатное вырезание.
+    // Для авто-AI ждём выбора категории: даём 2 сек поправить, потом запускаем.
+    if (IMG.enabled && IMG.cfg.auto) scheduleAutoEnhance();
+    else if (autoCut()) cutCurrent();
   } catch (e) { toast(e.message); nextInQueue(); }
 }
 
@@ -255,21 +274,52 @@ function setPreview(blob) {
 }
 function setCutStatus(t) { $('#cutStatus').textContent = t || ''; $('#cutStatus').classList.toggle('hidden', !t); }
 
-async function cutCurrent() {
-  const ed = editing; if (!ed || ed.busy) return;
-  ed.busy = true; $('#itemSave').disabled = true; $('#btnCut').disabled = true;
+// Обработка фото — «задачи»: новая задача (AI или вырезание) отменяет текущую.
+let jobSeq = 0;
+function setBusy(ed, on) {
+  ed.busy = on;
+  if (editing !== ed) return;
+  for (const b of ['#itemSave', '#btnCut', '#btnOrig']) $(b).disabled = !!on;
+  $('#btnEnh').disabled = on === 'ai';
+  if (!on) { setCutStatus(''); renderCutBtns(); }
+}
+async function runPhotoJob(kind, work) {
+  const ed = editing; if (!ed) return;
+  clearTimeout(autoTimer); ed.autoPending = false;
+  const job = ++jobSeq; ed.job = job;
+  setBusy(ed, kind);
   try {
-    const r = await removeBg(ed.orig.full, t => { if (editing === ed) setCutStatus(t); });
-    if (editing !== ed) return;
-    ed.full = r.full; ed.thumb = r.thumb; ed.photoChanged = true; ed.cut = true;
+    const r = await work(ed, t => { if (editing === ed && ed.job === job) setCutStatus(t); });
+    if (editing !== ed || ed.job !== job) return;
+    ed.full = r.full; ed.thumb = r.thumb; ed.photoChanged = true; ed.cut = kind;
     ed.item.color = r.color; setPreview(r.full); renderItemForm();
+    if (kind === 'ai') toast('Готово ✨ Зажми фото, чтобы сравнить с оригиналом');
   } catch (e) {
     console.error(e);
-    if (editing === ed) toast('Фон не вырезался: ' + (navigator.onLine ? e.message : 'нужен интернет для первой загрузки'));
+    if (editing === ed && ed.job === job) toast(kind === 'ai' ? 'AI не смог: ' + e.message
+      : 'Фон не вырезался: ' + (navigator.onLine ? e.message : 'нужен интернет для первой загрузки'));
   } finally {
-    ed.busy = false;
-    if (editing === ed) { setCutStatus(''); $('#itemSave').disabled = false; $('#btnCut').disabled = false; renderCutBtns(); }
+    if (ed.job === job) setBusy(ed, false);
   }
+}
+function cutCurrent() {
+  if (editing?.busy) return;
+  return runPhotoJob('cut', (ed, status) => removeBg(ed.orig.full, status));
+}
+function enhanceCurrent() {
+  if (editing?.busy === 'ai') return;   // AI можно запустить поверх вырезания фона
+  return runPhotoJob('ai', async (ed, status) => {
+    status('✨ AI приводит фото в порядок… (~10–20 сек)');
+    return trimWhite(await IMG.enhance(ed.orig.full, ed.item.cat));
+  });
+}
+let autoTimer = null;
+function scheduleAutoEnhance() {
+  clearTimeout(autoTimer);
+  const ed = editing;
+  ed.autoPending = true;
+  setCutStatus('Выбери категорию — через 2 сек AI приведёт фото в порядок');
+  autoTimer = setTimeout(() => { if (editing === ed && !ed.busy && !ed.cut) enhanceCurrent(); }, 2000);
 }
 function restoreOrig() {
   const ed = editing; if (!ed || ed.busy) return;
@@ -279,6 +329,9 @@ function restoreOrig() {
 function renderCutBtns() {
   $('#btnOrig').classList.toggle('hidden', !editing.cut);
   $('#btnCut').classList.toggle('hidden', !!editing.cut);
+  $('#btnEnh').classList.toggle('hidden', !IMG.enabled);
+  $('#btnEnh').disabled = editing.busy === 'ai';
+  $('#btnEnh').textContent = editing.cut === 'ai' ? '✨ Ещё вариант' : '✨ Улучшить (AI)';
 }
 
 function chipRow(el, list, selected, multi) {
@@ -299,11 +352,12 @@ function openItem(ed) {
   $('#itemDelete').classList.toggle('hidden', ed.isNew);
   $('#queueInfo').classList.toggle('hidden', !(ed.isNew && queueTotal > 1));
   $('#queueInfo').textContent = `Фото ${queueTotal - queue.length} из ${queueTotal}`;
-  $('#itemSave').disabled = false; $('#btnCut').disabled = false;
+  for (const b of ['#itemSave', '#btnCut', '#btnOrig', '#btnEnh']) $(b).disabled = false;
   renderItemForm(); renderCutBtns();
   if (!$('#dlgItem').open) $('#dlgItem').showModal();
 }
 function closeItem() {
+  clearTimeout(autoTimer);
   if (editing?.previewUrl) URL.revokeObjectURL(editing.previewUrl);
   editing = null; $('#dlgItem').close();
 }
@@ -612,12 +666,20 @@ function bind() {
 
   const onChip = (sel, fn) => $(sel).onclick = e => { const b = e.target.closest('[data-v]'); if (b && editing) { fn(b.dataset.v); renderItemForm(); } };
   const toggle = (arr, v) => arr.includes(v) ? arr.splice(arr.indexOf(v), 1) : arr.push(v);
-  onChip('#itemCat', v => editing.item.cat = v);
+  onChip('#itemCat', v => { editing.item.cat = v; if (editing.autoPending) scheduleAutoEnhance(); });
   onChip('#itemColor', v => editing.item.color = v);
   onChip('#itemSeason', v => toggle(editing.item.seasons, v));
   onChip('#itemOcc', v => toggle(editing.item.occ, v));
   $('#btnCut').onclick = cutCurrent;
+  $('#btnEnh').onclick = enhanceCurrent;
   $('#btnOrig').onclick = restoreOrig;
+  // зажать фото — показать оригинал (сравнение «было / стало»)
+  let origUrl = null;
+  const showOrig = e => { if (!editing?.cut) return; e.preventDefault(); origUrl = URL.createObjectURL(editing.orig.full); $('#itemPhoto').src = origUrl; };
+  const hideOrig = () => { if (!origUrl) return; $('#itemPhoto').src = editing?.previewUrl || ''; URL.revokeObjectURL(origUrl); origUrl = null; };
+  $('#itemPhoto').addEventListener('pointerdown', showOrig);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => $('#itemPhoto').addEventListener(t, hideOrig));
+  $('#itemPhoto').addEventListener('contextmenu', e => e.preventDefault());
   $('#itemSave').onclick = saveItem;
   $('#itemDelete').onclick = deleteItem;
   $('#itemCancel').onclick = () => { const wasNew = editing?.isNew; closeItem(); if (wasNew) nextInQueue(); };
@@ -665,6 +727,9 @@ function bind() {
     $('#optCut').checked = autoCut();
     const c = AI.cfg; $('#aiProvider').value = c.provider || ''; $('#aiKey').value = c.key || ''; $('#aiModel').value = c.model || '';
     $('#aiModel').placeholder = `Модель (по умолчанию ${AI.defaults[c.provider || 'anthropic']})`;
+    const ic = IMG.cfg;
+    $('#imgModel').innerHTML = IMG.models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    $('#imgKey').value = ic.key || ''; $('#imgModel').value = ic.model || IMG.models[0].id; $('#imgAuto').checked = !!ic.auto;
     $('#dlgMenu').showModal();
   };
   $('#optCut').onchange = e => localStorage.setItem('autoCut', e.target.checked ? '1' : '0');
@@ -672,6 +737,11 @@ function bind() {
   $('#aiSave').onclick = () => {
     AI.cfg = {provider: $('#aiProvider').value, key: $('#aiKey').value.trim(), model: $('#aiModel').value.trim()};
     toast(AI.enabled ? 'AI-стилист включён 💬' : 'AI-стилист выключен');
+    $('#dlgMenu').close();
+  };
+  $('#imgSave').onclick = () => {
+    IMG.cfg = {key: $('#imgKey').value.trim(), model: $('#imgModel').value, auto: $('#imgAuto').checked};
+    toast(IMG.enabled ? 'AI-улучшение фото включено ✨' : 'AI-улучшение фото выключено');
     $('#dlgMenu').close();
   };
   $('#btnExport').onclick = exportBackup;
