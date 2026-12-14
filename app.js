@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -511,6 +511,12 @@ function scoreOutfit(ids, occId) {
   for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++)
     if (S.dislikes.has(pairKey(ids[a], ids[b]))) s -= 3;
   if (S.shown.includes(ids.slice().sort().join('|'))) s -= 5;
+  // разнообразие: вещь, которая уже была в последних показанных образах, штрафуется (сильнее — если недавно)
+  const recent = S.shown.slice(-6);
+  for (const id of ids) {
+    if (S.locked.has(id)) continue;
+    recent.forEach((look, k) => { if (look.split('|').includes(id)) s -= .6 + .5 * (k + 1) / recent.length; });
+  }
   return s + Math.random() * 1.8;
 }
 function buildCandidate(season, occId) {
