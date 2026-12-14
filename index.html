@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header class="top">
@@ -53,6 +53,7 @@
     </div>
     <div class="actions two">
       <button id="btnDislike" class="btn">Не то 👎</button>
+      <button id="btnSave" class="btn">⭐ Сохранить</button>
       <button id="btnWear" class="btn accent">Надеваю ✓</button>
     </div>
     <div class="actions hidden">
@@ -62,6 +63,7 @@
 
   <!-- ИСТОРИЯ -->
   <section id="view-history" class="view">
+    <div class="chips" id="histTabs"></div>
     <div id="history"></div>
   </section>
 
@@ -86,7 +88,7 @@
   <button data-view="wardrobe" class="active"><span>👗</span>Вещи</button>
   <button data-view="outfit"><span>✨</span>Лук</button>
   <button data-view="chat"><span>💬</span>Стилист</button>
-  <button data-view="history"><span>📅</span>История</button>
+  <button data-view="history"><span>⭐</span>Луки</button>
 </nav>
 
 <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
@@ -193,7 +195,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="ai.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="ai.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

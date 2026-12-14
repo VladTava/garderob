@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -84,7 +84,7 @@ const DB = {
 
 /* ============ СОСТОЯНИЕ ============ */
 const S = {
-  items: [], outfits: [], thumbs: new Map(),
+  items: [], outfits: [], saved: [], thumbs: new Map(),
   filter: 'all', occ: 'casual', seasonOverride: null,
   weather: null, current: null, locked: new Set(), shown: [],
   dislikes: new Set(), lastCat: 'top', chat: [],
@@ -212,6 +212,7 @@ async function loadAll() {
   S.dislikes = new Set((await DB.get('kv', 'dislikes')) || []);
   S.lastCat = (await DB.get('kv', 'lastCat')) || 'top';
   S.chat = (await DB.get('kv', 'chat')) || [];
+  S.saved = ((await DB.get('kv', 'saved')) || []).filter(l => l.ids.some(id => S.items.some(i => i.id === id)));
   for (const it of S.items) {
     if (S.thumbs.has(it.id)) continue;
     const ph = await DB.get('photos', it.id);
@@ -260,7 +261,7 @@ function showView(v, fromNav) {
   if (!fromNav) navPushView(v);
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-  $('#title').textContent = {wardrobe:'Гардероб', outfit:'Что надеть', history:'История', chat:'Стилист'}[v];
+  $('#title').textContent = {wardrobe:'Гардероб', outfit:'Что надеть', history:'Мои луки', chat:'Стилист'}[v];
   if (v === 'outfit') { ensureWeather(); if (!S.current) suggest(); else renderOutfit(); }
   if (v === 'history') renderHistory();
   if (v === 'wardrobe') renderWardrobe();
@@ -607,7 +608,8 @@ function renderOutfit() {
   const el = $('#outfit');
   const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
   const off = !S.current?.length;
-  ['#btnDislike', '#btnWear'].forEach(b => $(b).disabled = off);
+  ['#btnDislike', '#btnWear', '#btnSave'].forEach(b => $(b).disabled = off);
+  updateSaveBtn();
   if (off && S.build) { el.innerHTML = '<div class="msg">Выбирай вещи ниже 👇</div>'; return; }
   if (off) {
     el.innerHTML = `<div class="msg">${hasBase
@@ -890,7 +892,33 @@ async function enhanceAll() {
 }
 
 /* ============ ИСТОРИЯ ============ */
+/* ---- Сохранённые луки (избранное) ---- */
+const lookKey = ids => ids.slice().sort().join('|');
+const savedIdx = ids => ids?.length ? S.saved.findIndex(l => lookKey(l.ids) === lookKey(ids)) : -1;
+function updateSaveBtn() {
+  const on = savedIdx(S.current) >= 0;
+  $('#btnSave').classList.toggle('on', on);
+  $('#btnSave').textContent = on ? '★ Сохранён' : '⭐ Сохранить';
+}
+async function toggleSave() {
+  if (!S.current?.length) return;
+  const i = savedIdx(S.current);
+  if (i >= 0) { S.saved.splice(i, 1); toast('Убрано из сохранённых'); }
+  else { S.saved.unshift({id: uid(), ids: S.current.slice(), occ: S.occ, ts: Date.now()}); toast('Лук сохранён ⭐ — он во вкладке «Луки»'); }
+  await DB.put('kv', S.saved, 'saved'); updateSaveBtn();
+}
+let histTab = null;
 function renderHistory() {
+  const tab = histTab || (S.saved.length || !S.outfits.length ? 'saved' : 'worn');
+  $('#histTabs').innerHTML = `<button class="chip ${tab === 'saved' ? 'on' : ''}" data-ht="saved">⭐ Сохранённые ${S.saved.length}</button>
+    <button class="chip ${tab === 'worn' ? 'on' : ''}" data-ht="worn">📅 Носила ${S.outfits.length}</button>`;
+  if (tab === 'saved') {
+    if (!S.saved.length) { $('#history').innerHTML = '<div class="empty">Собери или подбери лук и нажми «⭐ Сохранить» — он появится здесь.</div>'; return; }
+    $('#history').innerHTML = S.saved.map(l => `<div class="day saved" data-sid="${l.id}"><div class="d"><span>${OCC[l.occ]?.name || ''} · ${new Date(l.ts).toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</span>
+      <button class="del" data-del="${l.id}" aria-label="Удалить">✕</button></div><div class="row">
+      ${l.ids.filter(id => S.thumbs.has(id)).map(id => `<img src="${thumbUrl(id)}" alt="">`).join('')}</div></div>`).join('');
+    return;
+  }
   if (!S.outfits.length) { $('#history').innerHTML = '<div class="empty">Здесь появятся луки, которые ты отметишь «Надеваю ✓».</div>'; return; }
   const fmt = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', {weekday:'short', day:'numeric', month:'long'});
   $('#history').innerHTML = S.outfits.map(o => `<div class="day"><div class="d">${fmt(o.date)}</div><div class="row">
@@ -903,7 +931,7 @@ async function exportBackup() {
   toast('Готовлю копию…');
   const photos = {};
   for (const it of S.items) { const p = await DB.get('photos', it.id); if (p?.full) photos[it.id] = await blob2data(p.full); }
-  const data = {app: 'wardrobe', v: 1, at: new Date().toISOString(), items: S.items, outfits: S.outfits,
+  const data = {app: 'wardrobe', v: 1, at: new Date().toISOString(), items: S.items, outfits: S.outfits, saved: S.saved,
                 dislikes: [...S.dislikes], photos};
   const name = `garderob-${today()}.json`;
   const file = new File([JSON.stringify(data)], name, {type: 'application/json'});
@@ -930,6 +958,7 @@ async function importBackup(file) {
   }
   for (const o of data.outfits || []) await DB.put('outfits', o);
   await DB.put('kv', data.dislikes || [], 'dislikes');
+  await DB.put('kv', data.saved || [], 'saved');
   await loadAll(); S.current = null; S.locked.clear();
   renderWardrobe(); $('#dlgMenu').close(); toast('Готово ✓');
 }
@@ -1025,6 +1054,20 @@ function bind() {
   $('#btnNext').onclick = suggest;
   $('#btnRandom').onclick = randomize;
   $('#btnWear').onclick = () => S.current && wear(S.current);
+  $('#btnSave').onclick = toggleSave;
+  $('#histTabs').onclick = e => { const b = e.target.closest('[data-ht]'); if (b) { histTab = b.dataset.ht; renderHistory(); } };
+  $('#history').onclick = async e => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      if (!confirm('Убрать этот лук из сохранённых?')) return;
+      S.saved = S.saved.filter(l => l.id !== del.dataset.del); await DB.put('kv', S.saved, 'saved'); renderHistory(); return;
+    }
+    const card = e.target.closest('[data-sid]'); if (!card) return;
+    const l = S.saved.find(x => x.id === card.dataset.sid); if (!l) return;
+    if (S.build) setBuild(false);
+    S.current = l.ids.filter(itemById); S.occ = l.occ || S.occ; S.locked.clear();
+    navPushLook(S.current); showView('outfit'); renderWeather();
+  };
   $('#btnDislike').onclick = dislikeCurrent;
 
   // чат
