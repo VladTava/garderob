@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, майки, рубашки, блузки, свитера
@@ -213,6 +213,7 @@ async function loadAll() {
   S.dislikes = new Set((await DB.get('kv', 'dislikes')) || []);
   S.lastCat = (await DB.get('kv', 'lastCat')) || 'top';
   S.chat = (await DB.get('kv', 'chat')) || [];
+  S.shown = (await DB.get('kv', 'shown')) || [];
   S.saved = ((await DB.get('kv', 'saved')) || []).filter(l => l.ids.some(id => S.items.some(i => i.id === id)));
   for (const it of S.items) {
     if (S.thumbs.has(it.id)) continue;
@@ -512,14 +513,25 @@ function scoreOutfit(ids, occId) {
   }
   for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++)
     if (S.dislikes.has(pairKey(ids[a], ids[b]))) s -= 3;
-  if (S.shown.includes(ids.slice().sort().join('|'))) s -= 5;
-  // разнообразие: вещь, которая уже была в последних показанных образах, штрафуется (сильнее — если недавно)
-  const recent = S.shown.slice(-6);
-  for (const id of ids) {
-    if (S.locked.has(id)) continue;
-    recent.forEach((look, k) => { if (look.split('|').includes(id)) s -= .6 + .5 * (k + 1) / recent.length; });
+  if (S.shown.includes(ids.slice().sort().join('|'))) s -= 8;
+  s -= recentPenalty(ids);
+  return s + Math.random() * 1.5;
+}
+// Разнообразие: каждая вещь из недавно показанных образов получает штраф — чем свежее показ, тем больше.
+// История показов хранится между запусками, поэтому при новом открытии не начинается всё сначала.
+function recentUse() {
+  const m = new Map(), R = S.shown.slice(-12);
+  R.forEach((look, k) => { const w = (k + 1) / R.length; for (const id of look.split('|')) m.set(id, (m.get(id) || 0) + w); });
+  return m;
+}
+let _ru = null;
+function recentPenalty(ids) {
+  const m = _ru || recentUse(); let p = 0;
+  for (const id of ids) if (!S.locked.has(id)) {
+    const cat = itemById(id)?.cat, k = ['top','bottom','dress'].includes(cat) ? 2.6 : 1.4; // база лука важнее
+    p += (m.get(id) || 0) * k;
   }
-  return s + Math.random() * 1.8;
+  return p;
 }
 function buildCandidate(season, occId) {
   const ev = OCC[occId];
@@ -552,21 +564,39 @@ function buildCandidate(season, occId) {
   const acc = P('acc'); if (acc.length && (lockedCat('acc') || Math.random() < ev.acc)) out.push(pick(acc));
   return out.map(i => i.id);
 }
-function remember(ids) { S.shown.push(ids.slice().sort().join('|')); if (S.shown.length > 15) S.shown.shift(); }
+function remember(ids) {
+  S.shown.push(ids.slice().sort().join('|')); if (S.shown.length > 30) S.shown.shift();
+  DB.put('kv', S.shown, 'shown');
+}
+// Набираем разные варианты и берём не строго лучший, а случайный из лучших — так образы не залипают
+function pickFrom(cands, score, top) {
+  const seen = new Set(), list = [];
+  for (const c of cands) { const k = c.slice().sort().join('|'); if (!seen.has(k)) { seen.add(k); list.push({c, s: score(c)}); } }
+  if (!list.length) return null;
+  list.sort((a, b) => b.s - a.s);
+  const best = list.slice(0, top), w = best.map(x => Math.exp((x.s - best[0].s) / 1.2));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < best.length; i++) { r -= w[i]; if (r <= 0) return best[i].c; }
+  return best[0].c;
+}
+function genCands(n) {
+  const season = currentSeason(), out = [];
+  for (let k = 0; k < n; k++) { const c = buildCandidate(season, S.occ); if (!c) break; out.push(c); }
+  return out;
+}
 function suggest() {
   if (S.build) { renderOutfit(); return; } // в ручной сборке автоподбор не трогает образ
-  const season = currentSeason();
-  let best = null, bs = -1e9;
-  for (let k = 0; k < 300; k++) {
-    const c = buildCandidate(season, S.occ); if (!c) break;
-    const sc = scoreOutfit(c, S.occ); if (sc > bs) { bs = sc; best = c; }
-  }
+  _ru = recentUse();
+  const best = pickFrom(genCands(300), c => scoreOutfit(c, S.occ), 6);
+  _ru = null;
   S.current = best; if (best) { remember(best); navPushLook(best); }
   renderOutfit(); updateNavBtns();
 }
-// Рандом: любой допустимый образ под сезон и повод, без оценки сочетаемости
+// Рандом: без оценки сочетаемости, но вещи, которые недавно мелькали, идут в последнюю очередь
 function randomize() {
-  const c = buildCandidate(currentSeason(), S.occ);
+  _ru = recentUse();
+  const c = pickFrom(genCands(40), c => -recentPenalty(c) - (S.shown.includes(c.slice().sort().join('|')) ? 8 : 0) + Math.random(), 4);
+  _ru = null;
   S.current = c; if (c) { remember(c); navPushLook(c); }
   renderOutfit(); updateNavBtns();
 }
@@ -1147,6 +1177,16 @@ function bind() {
   if (navigator.storage?.persist) navigator.storage.persist(); // просим браузер не чистить данные
   await loadAll();
   bind(); renderWardrobe(); updateNavBtns();
+  // Быстрая настройка ключом из ссылки: …/garderob/#ds=КЛЮЧ — ключ сохраняется на телефоне, из адреса убирается.
+  // (часть после # не уходит на сервер)
+  const hashKey = () => {
+    const hk = new URLSearchParams(location.hash.slice(1));
+    if (!hk.get('ds')) return;
+    AI.cfg = {provider: 'deepseek', key: hk.get('ds').trim(), model: ''};
+    history.replaceState(null, '', location.pathname + location.search);
+    toast('Стилист DeepSeek подключён ✓');
+  };
+  hashKey(); window.addEventListener('hashchange', hashKey);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     const hadSW = !!navigator.serviceWorker.controller;
     const reg = await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
