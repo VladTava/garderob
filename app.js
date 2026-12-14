@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, майки, рубашки, блузки, свитера
@@ -713,7 +713,6 @@ async function layoutBoard() {
   const col = [];
   // пиджак/кардиган — сбоку слева от базы (верх+низ или платье); без верха и платья (ручная сборка) — на месте верха
   const T = P.top || (P.dress ? null : P.shirt), side = P.shirt && P.shirt !== T ? P.shirt : null;
-  if (side) { side.w *= .8; side.h *= .8; } // дополнение — чуть меньше базы
   if (P.dress) col.push(P.dress);
   else { if (T) col.push(T); if (P.bottom) col.push(P.bottom); }
   if (P.shoes) col.push(P.shoes);
@@ -728,7 +727,11 @@ async function layoutBoard() {
   });
   const totalH = Math.max(y, .01);
   const colW = Math.max(...col.map(it => it.w), .01);
-  const sideL = Math.max(P.outer ? P.outer.w * .7 : 0, side ? side.w * .95 : 0), sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0;
+  // пиджак/кардиган ставим так же, как верхнюю одежду: рядом, чуть заходя за базу. Если есть и то и другое —
+  // верхняя слева, пиджак справа (сумка/аксессуар тогда ниже)
+  const sideRight = side && P.outer ? side : null, sideLeft = P.outer || side;
+  const sideL = sideLeft ? sideLeft.w * .7 : 0;
+  const sideR = Math.max((P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0, sideRight ? sideRight.w * .7 : 0);
   const s = Math.min(BH * .94 / totalH, BW * .98 / (colW + sideL + sideR));
   const cx = BW / 2 + (sideL - sideR) * s / 2;
   const y0 = (BH - totalH * s) / 2;
@@ -741,10 +744,10 @@ async function layoutBoard() {
   const colLeft = cx - colW * s / 2, colRight = cx + colW * s / 2;
   const topY = y0;
   const hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .4 : totalH * .4)) * s;
-  if (P.outer) place(P.outer, Math.max(0, colLeft - P.outer.w * s * .7), topY, z.outer);      // пальто сзади, слева
-  if (side) place(side, Math.max(0, colLeft - side.w * s * .95), topY, 3);                       // пиджак/кардиган сбоку, на уровне плеч
+  if (sideLeft) place(sideLeft, Math.max(0, colLeft - sideLeft.w * s * .7), topY, 1);          // сзади, слева
+  if (sideRight) place(sideRight, Math.min(BW - sideRight.w * s, colRight - sideRight.w * s * .3), topY, 1); // сзади, справа
   if (P.bag) place(P.bag, Math.min(BW - P.bag.w * s, colRight - P.bag.w * s * .15), hipY - P.bag.h * s * .1, z.bag); // сумка у бедра
-  if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s, colRight - P.acc.w * s * .2), topY, z.acc);
+  if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s, colRight - P.acc.w * s * .2), sideRight ? y0 + totalH * s - P.acc.h * s * 1.6 : topY, z.acc);
 }
 window.addEventListener('resize', () => layoutBoard());
 
