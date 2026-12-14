@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, майки, рубашки, блузки, свитера
@@ -711,8 +711,9 @@ async function layoutBoard() {
   const BW = board.clientWidth, BH = board.clientHeight;
   // центральная колонка сверху вниз: (верх + низ) или платье, затем обувь — с нахлёстом, вплотную
   const col = [];
-  // пиджак/кардиган лежит под верхом, чуть шире (видны полы и рукава); без верха (ручная сборка) — на его месте
-  const T = P.top || P.shirt, layerOver = P.shirt && P.shirt !== T ? P.shirt : null;
+  // пиджак/кардиган — сбоку слева от базы (верх+низ или платье); без верха и платья (ручная сборка) — на месте верха
+  const T = P.top || (P.dress ? null : P.shirt), side = P.shirt && P.shirt !== T ? P.shirt : null;
+  if (side) { side.w *= .8; side.h *= .8; } // дополнение — чуть меньше базы
   if (P.dress) col.push(P.dress);
   else { if (T) col.push(T); if (P.bottom) col.push(P.bottom); }
   if (P.shoes) col.push(P.shoes);
@@ -726,8 +727,8 @@ async function layoutBoard() {
     pos.push({it, y}); y += it.h;
   });
   const totalH = Math.max(y, .01);
-  const colW = Math.max(...col.map(it => it.w), (layerOver || (P.dress && P.shirt))?.w || 0, .01);
-  const sideL = P.outer ? P.outer.w * .7 : 0, sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0;
+  const colW = Math.max(...col.map(it => it.w), .01);
+  const sideL = Math.max(P.outer ? P.outer.w * .7 : 0, side ? side.w * .95 : 0), sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0;
   const s = Math.min(BH * .94 / totalH, BW * .98 / (colW + sideL + sideR));
   const cx = BW / 2 + (sideL - sideR) * s / 2;
   const y0 = (BH - totalH * s) / 2;
@@ -737,13 +738,11 @@ async function layoutBoard() {
   };
   const z = {outer: 1, bottom: 2, dress: 2, shoes: 3, top: 4, shirt: 4, bag: 6, acc: 7};
   for (const {it, y: yy} of pos) place(it, cx - it.w * s / 2, y0 + yy * s, z[it.el.dataset.cat]);
-  // рубашка/кардиган под майкой (или поверх платья — сзади, видна по бокам): на уровне плеч, выше низа
-  const L2 = layerOver || (P.dress && P.shirt);
-  if (L2) place(L2, cx - L2.w * s / 2, y0, P.dress ? 1.5 : 3);
   const colLeft = cx - colW * s / 2, colRight = cx + colW * s / 2;
   const topY = y0;
   const hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .4 : totalH * .4)) * s;
   if (P.outer) place(P.outer, Math.max(0, colLeft - P.outer.w * s * .7), topY, z.outer);      // пальто сзади, слева
+  if (side) place(side, Math.max(0, colLeft - side.w * s * .95), topY, 3);                       // пиджак/кардиган сбоку, на уровне плеч
   if (P.bag) place(P.bag, Math.min(BW - P.bag.w * s, colRight - P.bag.w * s * .15), hipY - P.bag.h * s * .1, z.bag); // сумка у бедра
   if (P.acc) place(P.acc, Math.min(BW - P.acc.w * s, colRight - P.acc.w * s * .2), topY, z.acc);
 }
