@@ -1,11 +1,12 @@
 'use strict';
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
-  {id:'top',    name:'Верх'},      // футболки, блузки, свитера
+  {id:'top',    name:'Верх'},      // футболки, майки, блузки, свитера
+  {id:'shirt',  name:'Рубашки/кардиганы'}, // всё с пуговицами: рубашки, кардиганы, пиджаки — носятся сами или поверх майки
   {id:'bottom', name:'Низ'},       // брюки, джинсы, юбки
   {id:'dress',  name:'Платье'},    // платья, комбинезоны
-  {id:'outer',  name:'Верхняя'},   // куртки, пальто, пиджаки
+  {id:'outer',  name:'Верхняя'},   // куртки, пальто, плащи
   {id:'shoes',  name:'Обувь'},
   {id:'bag',    name:'Сумка'},
   {id:'acc',    name:'Аксессуар'},
@@ -16,13 +17,13 @@ const SEASONS = [{id:'summer',name:'Лето ☀️'},{id:'demi',name:'Весн�
 // Поводы/ивенты. accept — какие метки вещей подходят; dress — тяга к платью (0..1);
 // acc/bag — шанс добавить; neutral — бонус за спокойные цвета; accent — бонус за яркий акцент.
 const OCCS = [
-  {id:'casual', name:'Каждый день', accept:['casual','walk','office'], dress:.35, acc:.4, bag:.8, neutral:0,  accent:.5},
-  {id:'office', name:'Офис',        accept:['office'],                 dress:.35, acc:.5, bag:1,  neutral:1.2, accent:0, outer:.5},
-  {id:'party',  name:'Корпоратив',  accept:['party','date'],           dress:.7,  acc:1,  bag:1,  neutral:0,  accent:1},
-  {id:'walk',   name:'Прогулка',    accept:['walk','casual','sport'],  dress:.25, acc:.3, bag:.6, neutral:0,  accent:.5},
-  {id:'date',   name:'Свидание',    accept:['date','party','casual'],  dress:.6,  acc:.8, bag:1,  neutral:0,  accent:.8},
+  {id:'casual', name:'Каждый день', accept:['casual','walk','office'], layer:.4, dress:.35, acc:.4, bag:.8, neutral:0,  accent:.5},
+  {id:'office', name:'Офис',        accept:['office'],                 layer:.75, dress:.35, acc:.5, bag:1,  neutral:1.2, accent:0, outer:.5},
+  {id:'party',  name:'Корпоратив',  accept:['party','date'],           layer:.35, dress:.7,  acc:1,  bag:1,  neutral:0,  accent:1},
+  {id:'walk',   name:'Прогулка',    accept:['walk','casual','sport'],  layer:.35, dress:.25, acc:.3, bag:.6, neutral:0,  accent:.5},
+  {id:'date',   name:'Свидание',    accept:['date','party','casual'],  layer:.4, dress:.6,  acc:.8, bag:1,  neutral:0,  accent:.8},
   {id:'sport',  name:'Спорт',       accept:['sport'],                  dress:0,   acc:0,  bag:.3, neutral:0,  accent:0},
-  {id:'home',   name:'Дома',        accept:['home','casual','sport'],  dress:.2,  acc:0,  bag:0,  neutral:0,  accent:0, noOuter:true, noShoes:true},
+  {id:'home',   name:'Дома',        accept:['home','casual','sport'],  layer:.2, dress:.2,  acc:0,  bag:0,  neutral:0,  accent:0, noOuter:true, noShoes:true},
 ];
 const OCC = Object.fromEntries(OCCS.map(o => [o.id, o]));
 
@@ -526,15 +527,25 @@ function buildCandidate(season, occId) {
   const lockedCat = c => L.find(i => i.cat === c);
   const P = c => lockedCat(c) ? [lockedCat(c)] : pool(c, season, occId);
   const out = [];
-  const tops = P('top'), bottoms = P('bottom'), dresses = P('dress');
-  const canSplit = tops.length && bottoms.length;
+  const tops = P('top'), shirts = P('shirt'), bottoms = P('bottom'), dresses = P('dress');
+  const canSplit = (tops.length || shirts.length) && bottoms.length;
+  const layer = ev.layer || 0;
   let useDress;
   if (lockedCat('dress')) useDress = true;
   else if (lockedCat('top') || lockedCat('bottom')) useDress = false;
   else useDress = dresses.length && (!canSplit || Math.random() < ev.dress);
-  if (useDress) out.push(pick(dresses));
-  else if (canSplit) out.push(pick(tops), pick(bottoms));
-  else return null;
+  if (useDress) {
+    out.push(pick(dresses));
+    // кардиган/пиджак поверх платья
+    if (shirts.length && (lockedCat('shirt') || Math.random() < layer * .5)) out.push(pick(shirts));
+  } else if (canSplit) {
+    // рубашка/кардиган/пиджак: либо сама по себе, либо поверх майки/футболки
+    const withShirt = shirts.length && (lockedCat('shirt') || !tops.length || Math.random() < layer);
+    const withTop = tops.length && (lockedCat('top') || !withShirt || Math.random() < .55);
+    if (withTop) out.push(pick(tops));
+    if (withShirt) out.push(pick(shirts));
+    out.push(pick(bottoms));
+  } else return null;
   const cold = season !== 'summer' || (S.weather && S.weather.mn < 14);
   const outers = P('outer');
   if (outers.length && !ev.noOuter && (lockedCat('outer') || cold || Math.random() < (ev.outer || 0))) out.push(pick(outers));
@@ -606,7 +617,7 @@ function togglePick(id) {
 }
 function renderOutfit() {
   const el = $('#outfit');
-  const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
+  const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top' || i.cat === 'shirt') && S.items.some(i => i.cat === 'bottom'));
   const off = !S.current?.length;
   ['#btnDislike', '#btnWear', '#btnSave'].forEach(b => $(b).disabled = off);
   updateSaveBtn();
@@ -641,7 +652,7 @@ function contentBox(img) {
   return {x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h};
 }
 // «реальная» ширина вещи (в условных метрах) — чтобы пропорции были как на человеке
-const REAL_W = {top: .56, bottom: .40, dress: .50, outer: .60, shoes: .26, bag: .30, acc: .16};
+const REAL_W = {top: .56, shirt: .62, bottom: .40, dress: .50, outer: .60, shoes: .26, bag: .30, acc: .16};
 function renderBoard(ids) {
   const items = ids.map(itemById).filter(Boolean);
   return `<div class="board">${items.map(it => `<button class="piece ${S.locked.has(it.id) ? 'locked' : ''}" data-id="${it.id}" data-cat="${it.cat}" data-src="${thumbUrl(it.id)}" aria-label="${CAT[it.cat].name}">
@@ -702,20 +713,22 @@ async function layoutBoard() {
   const BW = board.clientWidth, BH = board.clientHeight;
   // центральная колонка сверху вниз: (верх + низ) или платье, затем обувь — с нахлёстом, вплотную
   const col = [];
+  // рубашка без майки встаёт на место верха; с майкой — лежит под ней, чуть шире (видны полы и рукава)
+  const T = P.top || P.shirt, layerOver = P.shirt && P.shirt !== T ? P.shirt : null;
   if (P.dress) col.push(P.dress);
-  else { if (P.top) col.push(P.top); if (P.bottom) col.push(P.bottom); }
+  else { if (T) col.push(T); if (P.bottom) col.push(P.bottom); }
   if (P.shoes) col.push(P.shoes);
   let y = 0; const pos = [];
   col.forEach((it, i) => {
     if (i > 0) {
       const prev = col[i - 1];
       if (it === P.shoes) y -= it.h * .35;           // обувь заходит под штанины/подол
-      else if (prev === P.top) y -= prev.h * .14;    // верх заходит на пояс
+      else if (prev === T) y -= prev.h * .14;        // верх заходит на пояс
     }
     pos.push({it, y}); y += it.h;
   });
   const totalH = Math.max(y, .01);
-  const colW = Math.max(...col.map(it => it.w), .01);
+  const colW = Math.max(...col.map(it => it.w), (layerOver || (P.dress && P.shirt))?.w || 0, .01);
   const sideL = P.outer ? P.outer.w * .7 : 0, sideR = (P.bag || P.acc) ? Math.max(P.bag?.w || 0, P.acc?.w || 0) * .85 : 0;
   const s = Math.min(BH * .94 / totalH, BW * .98 / (colW + sideL + sideR));
   const cx = BW / 2 + (sideL - sideR) * s / 2;
@@ -724,8 +737,11 @@ async function layoutBoard() {
     Object.assign(it.el.style, {left: x + 'px', top: yy + 'px', width: it.w * s + 'px', height: it.h * s + 'px', zIndex: z});
     it.el.classList.add('ready');
   };
-  const z = {outer: 1, bottom: 2, dress: 2, shoes: 3, top: 4, bag: 6, acc: 7};
+  const z = {outer: 1, bottom: 2, dress: 2, shoes: 3, top: 4, shirt: 4, bag: 6, acc: 7};
   for (const {it, y: yy} of pos) place(it, cx - it.w * s / 2, y0 + yy * s, z[it.el.dataset.cat]);
+  // рубашка/кардиган под майкой (или поверх платья — сзади, видна по бокам): на уровне плеч, выше низа
+  const L2 = layerOver || (P.dress && P.shirt);
+  if (L2) place(L2, cx - L2.w * s / 2, y0, P.dress ? 1.5 : 3);
   const colLeft = cx - colW * s / 2, colRight = cx + colW * s / 2;
   const topY = y0;
   const hipY = y0 + (P.bottom ? pos.find(p => p.it === P.bottom).y : (P.dress ? P.dress.h * .4 : totalH * .4)) * s;
@@ -805,7 +821,7 @@ async function wear(ids) {
 }
 async function dislikeCurrent() {
   if (!S.current) return;
-  const ids = S.current, main = ['top','bottom','dress','outer'];
+  const ids = S.current, main = ['top','shirt','bottom','dress','outer'];
   for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
     const A = itemById(ids[a]), B = itemById(ids[b]);
     if (main.includes(A.cat) || main.includes(B.cat)) S.dislikes.add(pairKey(ids[a], ids[b]));
