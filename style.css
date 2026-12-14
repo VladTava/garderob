@@ -145,7 +145,10 @@ select.input{appearance:auto}
   padding:0 12px;scrollbar-width:none}
 .chat-quick::-webkit-scrollbar{display:none}
 .chat-form{position:fixed;left:0;right:0;bottom:calc(62px + var(--safe-b));display:flex;gap:8px;padding:8px 12px;background:var(--bg)}
-.chat-form .input{flex:1}
+.chat-form .input{flex:1;min-width:0}
+.chat-form .mic{flex:none;padding:12px}
+.chat-form .mic.rec{background:#d93025;color:#fff;border-color:#d93025;animation:recp 1s infinite}
+@keyframes recp{50%{opacity:.6}}
 .btn:disabled{opacity:.4}
 
 /* Примерка */

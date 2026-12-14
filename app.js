@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, майки, рубашки, блузки, свитера
@@ -392,6 +392,7 @@ function openItem(ed) {
   setCutStatus('');
   $('#itemNote').value = ed.item.note || '';
   $('#itemDelete').classList.toggle('hidden', ed.isNew);
+  $('#itemLook').classList.toggle('hidden', ed.isNew);
   $('#queueInfo').classList.toggle('hidden', !(ed.isNew && queueTotal > 1));
   $('#queueInfo').textContent = `Фото ${queueTotal - queue.length} из ${queueTotal}`;
   for (const b of ['#itemSave', '#btnCut', '#btnOrig', '#btnEnh']) $(b).disabled = false;
@@ -892,6 +893,45 @@ function renderChat() {
   window.scrollTo(0, document.body.scrollHeight);
 }
 let chatBusy = false;
+/* ---- Голосовое в чат: запись -> расшифровка (Gemini) -> текст в поле ввода ---- */
+let rec = null;
+async function toggleVoice() {
+  if (rec) { rec.stop(); return; }
+  if (!IMG.enabled) {
+    // без ключа Gemini пробуем встроенное распознавание браузера
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Нужен ключ Gemini в ⋯ (или микрофон на клавиатуре)'); return; }
+    const sr = new SR(); sr.lang = 'ru-RU'; sr.interimResults = true;
+    const base = $('#chatInput').value ? $('#chatInput').value + ' ' : '';
+    rec = sr; $('#chatMic').classList.add('rec'); $('#chatMic').textContent = '⏹';
+    sr.onresult = e => { $('#chatInput').value = base + [...e.results].map(r => r[0].transcript).join(''); };
+    sr.onend = sr.onerror = () => { rec = null; $('#chatMic').classList.remove('rec'); $('#chatMic').textContent = '🎤'; };
+    sr.start(); return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch { toast('Нет доступа к микрофону — разреши в настройках'); return; }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+  const mr = new MediaRecorder(stream, type ? {mimeType: type} : undefined), chunks = [];
+  rec = mr; const t0 = Date.now();
+  const btn = $('#chatMic'); btn.classList.add('rec');
+  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); btn.textContent = '⏹ ' + s; if (s >= 120) mr.stop(); }, 500);
+  btn.textContent = '⏹ 0';
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = async () => {
+    clearInterval(tick); stream.getTracks().forEach(t => t.stop()); rec = null;
+    btn.classList.remove('rec'); btn.textContent = '…'; btn.disabled = true;
+    const inp = $('#chatInput'), was = inp.placeholder; inp.placeholder = 'Расшифровываю голосовое…';
+    try {
+      if (Date.now() - t0 < 700) throw new Error('Слишком коротко — нажми 🎤, говори, потом нажми ⏹');
+      const text = await IMG.transcribe(new Blob(chunks, {type: mr.mimeType || type || 'audio/mp4'}));
+      if (!text) throw new Error('Не расслышал, попробуй ещё раз');
+      inp.value = (inp.value ? inp.value + ' ' : '') + text; inp.focus();
+    } catch (e) { toast(e.message); }
+    finally { inp.placeholder = was; btn.textContent = '🎤'; btn.disabled = false; }
+  };
+  mr.start();
+}
 async function sendChat(text) {
   text = text.trim(); if (!text || chatBusy) return;
   S.chat.push({role: 'user', content: text});
@@ -1041,6 +1081,14 @@ function bind() {
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => $('#itemPhoto').addEventListener(t, hideOrig));
   $('#itemPhoto').addEventListener('contextmenu', e => e.preventDefault());
   $('#itemSave').onclick = saveItem;
+  // Лук под эту вещь: сохраняем карточку, закрепляем вещь 📌 и подбираем остальное
+  $('#itemLook').onclick = async () => {
+    if (!editing) return;
+    const id = editing.item.id; await saveItem();
+    if (S.build) setBuild(false);
+    S.locked.clear(); S.locked.add(id); S.current = null;
+    showView('outfit');
+  };
   $('#itemDelete').onclick = deleteItem;
   // «Назад» и смахивание вниз — как на iPhone: изменения сохраняются, возврат к списку
   $('#itemBack').onclick = () => editing && saveItem();
@@ -1117,6 +1165,7 @@ function bind() {
   $('#btnDislike').onclick = dislikeCurrent;
 
   // чат
+  $('#chatMic').onclick = toggleVoice;
   $('#chatForm').onsubmit = e => { e.preventDefault(); const v = $('#chatInput').value; $('#chatInput').value = ''; sendChat(v); };
   $('#chatQuick').onclick = e => { const b = e.target.closest('[data-q]'); if (b) sendChat(b.dataset.q); };
   $('#chatLog').onclick = e => {

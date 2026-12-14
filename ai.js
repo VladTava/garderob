@@ -145,6 +145,21 @@ const IMG = {
     return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
   },
   // parts: [{text}|{blob}] -> Blob картинки
+  // Голосовое -> текст (Gemini понимает аудио; DeepSeek — нет, поэтому сначала расшифровываем). ≈0.01 цента.
+  async transcribe(blob) {
+    const mime = (blob.type || 'audio/mp4').split(';')[0];
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+      method: 'POST',
+      headers: {'content-type': 'application/json', 'x-goog-api-key': this.cfg.key},
+      body: JSON.stringify({contents: [{parts: [
+        {text: 'Расшифруй это голосовое сообщение дословно, на языке оригинала (обычно русский), с нормальной пунктуацией. Верни только текст, без пояснений. Если речи нет — верни пустую строку.'},
+        {inline_data: {mime_type: mime, data: await this._b64(blob)}}]}]}),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || `Ошибка ${r.status}`);
+    return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+  },
+
   async _gen(parts, aspect) {
     const c = this.cfg;
     const model = c.model || this.models[0].id;
