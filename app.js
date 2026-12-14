@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -241,7 +241,7 @@ function navStep(dir) {
     const p = NAV.lPos + dir; if (p < 0 || p >= NAV.looks.length) return;
     NAV.lPos = p; const L = NAV.looks[p];
     S.current = L.ids.filter(itemById).length ? L.ids.filter(itemById) : null;
-    S.occ = L.occ; S.locked.clear(); renderWeather(); renderOutfit();
+    S.occ = L.occ; S.locked.clear(); renderWeather(); renderOutfit(); if (S.build) renderPicker();
   } else {
     const p = NAV.vPos + dir; if (p < 0 || p >= NAV.views.length) return;
     NAV.vPos = p; showView(NAV.views[p], true);
@@ -538,6 +538,7 @@ function buildCandidate(season, occId) {
 }
 function remember(ids) { S.shown.push(ids.slice().sort().join('|')); if (S.shown.length > 15) S.shown.shift(); }
 function suggest() {
+  if (S.build) { renderOutfit(); return; } // в ручной сборке автоподбор не трогает образ
   const season = currentSeason();
   let best = null, bs = -1e9;
   for (let k = 0; k < 300; k++) {
@@ -553,11 +554,55 @@ function randomize() {
   S.current = c; if (c) { remember(c); navPushLook(c); }
   renderOutfit(); updateNavBtns();
 }
+/* ---- Собрать лук самой: выбираешь вещи из гардероба, они ложатся в зону лука ---- */
+let pickCat = 'all';
+function setBuild(on) {
+  S.build = on;
+  $('#view-outfit').classList.toggle('building', on);
+  $('#btnBuild').classList.toggle('on', on);
+  $('#btnBuild').textContent = on ? '✓ Готово' : '✋ Собрать самой';
+  $('#picker').classList.toggle('hidden', !on);
+  $('#autoBtns').classList.toggle('hidden', on);
+  $('#outfitHint').textContent = on
+    ? 'Нажимай на вещи ниже — они добавятся в образ. Нажми ещё раз (или на вещь в образе), чтобы убрать.'
+    : 'Нажми на вещь, чтобы закрепить её 📌 — остальное подберётся под неё.';
+  if (on) { S.locked.clear(); S.current = []; renderPicker(); }
+  else if (S.current?.length) navPushLook(S.current);
+  else S.current = null;
+  renderOutfit(); updateNavBtns();
+}
+function renderPicker() {
+  const has = new Set(S.items.map(i => i.cat));
+  $('#pickCats').innerHTML = [{id: 'all', name: 'Все'}, ...CATS.filter(c => has.has(c.id))]
+    .map(c => `<button class="chip ${pickCat === c.id ? 'on' : ''}" data-pc="${c.id}">${c.name}</button>`).join('');
+  const ord = id => CATS.findIndex(c => c.id === id);
+  const sel = new Set(S.current || []);
+  $('#pickGrid').innerHTML = S.items.filter(i => pickCat === 'all' || i.cat === pickCat)
+    .sort((a, b) => (ord(a.cat) - ord(b.cat)) || b.created - a.created)
+    .map(i => `<button class="cell ${sel.has(i.id) ? 'on' : ''}" data-id="${i.id}"><img loading="lazy" src="${thumbUrl(i.id)}" alt=""></button>`).join('')
+    || '<p class="hint">Нет вещей</p>';
+}
+function togglePick(id) {
+  const it = itemById(id); if (!it) return;
+  let cur = (S.current || []).slice();
+  if (cur.includes(id)) cur = cur.filter(x => x !== id);
+  else {
+    // одна вещь на категорию; платье заменяет верх+низ и наоборот
+    cur = cur.filter(x => {
+      const c = itemById(x)?.cat;
+      return c !== it.cat && !(it.cat === 'dress' && ['top','bottom'].includes(c)) && !(c === 'dress' && ['top','bottom'].includes(it.cat));
+    });
+    cur.push(id);
+  }
+  S.current = cur;
+  renderPicker(); renderOutfit();
+}
 function renderOutfit() {
   const el = $('#outfit');
   const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
-  const off = !S.current;
+  const off = !S.current?.length;
   ['#btnDislike', '#btnWear'].forEach(b => $(b).disabled = off);
+  if (off && S.build) { el.innerHTML = '<div class="msg">Выбирай вещи ниже 👇</div>'; return; }
   if (off) {
     el.innerHTML = `<div class="msg">${hasBase
       ? `Для «${OCC[S.occ].name}» в этот сезон пока нечего подобрать.<br>Отметь у вещей повод «${OCC[S.occ].name}» или проверь сезоны.`
@@ -926,6 +971,7 @@ function bind() {
   };
   $('#outfit').onclick = e => {
     const b = e.target.closest('[data-id]'); if (!b) return;
+    if (S.build) { togglePick(b.dataset.id); return; }
     const id = b.dataset.id, cat = itemById(id).cat;
     if (S.locked.has(id)) S.locked.delete(id);
     else {
@@ -937,6 +983,9 @@ function bind() {
     }
     renderOutfit();
   };
+  $('#btnBuild').onclick = () => setBuild(!S.build);
+  $('#pickCats').onclick = e => { const b = e.target.closest('[data-pc]'); if (b) { pickCat = b.dataset.pc; renderPicker(); } };
+  $('#pickGrid').onclick = e => { const b = e.target.closest('[data-id]'); if (b) togglePick(b.dataset.id); };
   $('#btnBack').onclick = () => navStep(-1);
   $('#btnFwd').onclick = () => navStep(1);
   $('#btnTryOn').onclick = tryOn;

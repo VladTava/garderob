@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -42,7 +42,12 @@
     <div class="chips" id="occFilter"></div>
     <div class="outfit" id="outfit"></div>
     <p class="hint" id="outfitHint">Нажми на вещь, чтобы закрепить её 📌 — остальное подберётся под неё.</p>
-    <div class="actions two">
+    <div id="picker" class="picker hidden">
+      <div class="chips" id="pickCats"></div>
+      <div class="grid pick-grid" id="pickGrid"></div>
+    </div>
+    <button id="btnBuild" class="btn big build-btn">✋ Собрать самой</button>
+    <div class="actions two" id="autoBtns">
       <button id="btnNext" class="btn primary big">✨ Подобрать</button>
       <button id="btnRandom" class="btn big">🎲 Рандом</button>
     </div>
@@ -184,7 +189,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="ai.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="ai.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

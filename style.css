@@ -61,6 +61,16 @@ main{padding:0 12px calc(90px + var(--safe-b))}
 .board .piece.locked img{filter:drop-shadow(0 0 4px var(--acc)) drop-shadow(0 0 2px var(--acc))}
 .board .piece.locked::after{content:"📌";position:absolute;right:4%;top:2%;font-size:20px}
 .hint{font-size:13px;color:var(--mute);text-align:center;margin:10px 0}
+.build-btn{margin-top:10px}
+#view-outfit.building .board{height:min(40vh,380px)}
+#view-outfit.building #btnBuild{position:sticky;bottom:calc(76px + var(--safe-b,0px));z-index:5}
+.build-btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.picker{margin-top:10px}
+.pick-grid{grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.pick-grid .cell{border:3px solid transparent}
+.pick-grid .cell.on{border-color:var(--ink)}
+.pick-grid .cell.on::after{content:'✓';position:absolute;left:4px;top:2px;background:var(--ink);color:#fff;border-radius:50%;
+  width:20px;height:20px;font-size:13px;line-height:20px;text-align:center}
 
 .actions{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .actions.two{flex-direction:row}.actions.two .btn{flex:1}

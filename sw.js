@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения. При изменении файлов — увеличь VERSION.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'ai.js', 'manifest.webmanifest',
                'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 // Нейросеть для вырезания фона — кэшируем навсегда после первой загрузки
