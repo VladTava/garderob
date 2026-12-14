@@ -1,9 +1,9 @@
 'use strict';
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
-  {id:'top',    name:'Верх'},      // футболки, майки, блузки, свитера
-  {id:'shirt',  name:'Рубашки/кардиганы'}, // всё с пуговицами: рубашки, кардиганы, пиджаки — носятся сами или поверх майки
+  {id:'top',    name:'Верх'},      // футболки, майки, рубашки, блузки, свитера
+  {id:'shirt',  name:'Пиджаки/кардиганы'}, // носятся только поверх верха (майки, футболки, рубашки) или платья
   {id:'bottom', name:'Низ'},       // брюки, джинсы, юбки
   {id:'dress',  name:'Платье'},    // платья, комбинезоны
   {id:'outer',  name:'Верхняя'},   // куртки, пальто, плащи
@@ -528,7 +528,7 @@ function buildCandidate(season, occId) {
   const P = c => lockedCat(c) ? [lockedCat(c)] : pool(c, season, occId);
   const out = [];
   const tops = P('top'), shirts = P('shirt'), bottoms = P('bottom'), dresses = P('dress');
-  const canSplit = (tops.length || shirts.length) && bottoms.length;
+  const canSplit = tops.length && bottoms.length;
   const layer = ev.layer || 0;
   let useDress;
   if (lockedCat('dress')) useDress = true;
@@ -539,11 +539,9 @@ function buildCandidate(season, occId) {
     // кардиган/пиджак поверх платья
     if (shirts.length && (lockedCat('shirt') || Math.random() < layer * .5)) out.push(pick(shirts));
   } else if (canSplit) {
-    // рубашка/кардиган/пиджак: либо сама по себе, либо поверх майки/футболки
-    const withShirt = shirts.length && (lockedCat('shirt') || !tops.length || Math.random() < layer);
-    const withTop = tops.length && (lockedCat('top') || !withShirt || Math.random() < .55);
-    if (withTop) out.push(pick(tops));
-    if (withShirt) out.push(pick(shirts));
+    // пиджак/кардиган — только поверх верха
+    out.push(pick(tops));
+    if (shirts.length && (lockedCat('shirt') || Math.random() < layer)) out.push(pick(shirts));
     out.push(pick(bottoms));
   } else return null;
   const cold = season !== 'summer' || (S.weather && S.weather.mn < 14);
@@ -617,7 +615,7 @@ function togglePick(id) {
 }
 function renderOutfit() {
   const el = $('#outfit');
-  const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top' || i.cat === 'shirt') && S.items.some(i => i.cat === 'bottom'));
+  const hasBase = S.items.some(i => i.cat === 'dress') || (S.items.some(i => i.cat === 'top') && S.items.some(i => i.cat === 'bottom'));
   const off = !S.current?.length;
   ['#btnDislike', '#btnWear', '#btnSave'].forEach(b => $(b).disabled = off);
   updateSaveBtn();
@@ -713,7 +711,7 @@ async function layoutBoard() {
   const BW = board.clientWidth, BH = board.clientHeight;
   // центральная колонка сверху вниз: (верх + низ) или платье, затем обувь — с нахлёстом, вплотную
   const col = [];
-  // рубашка без майки встаёт на место верха; с майкой — лежит под ней, чуть шире (видны полы и рукава)
+  // пиджак/кардиган лежит под верхом, чуть шире (видны полы и рукава); без верха (ручная сборка) — на его месте
   const T = P.top || P.shirt, layerOver = P.shirt && P.shirt !== T ? P.shirt : null;
   if (P.dress) col.push(P.dress);
   else { if (T) col.push(T); if (P.bottom) col.push(P.bottom); }

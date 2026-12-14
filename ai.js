@@ -22,9 +22,8 @@ const AI = {
       'Ты — личный стилист одной девушки. Общаешься по-русски, тепло и коротко (2-4 предложения).',
       'У тебя есть её гардероб (ниже). Когда она просит образ или описывает событие — собери ОДИН образ',
       'ТОЛЬКО из её вещей и верни их id в outfit_ids. Обычно: верх+низ или платье, обувь;',
-      'Категория «Рубашки/кардиганы» — всё с пуговицами (рубашки, кардиганы, пиджаки): их носят сами по себе вместо верха,',
-      'или расстёгнутыми поверх майки/футболки/топа из «Верх», или кардиган/пиджак поверх платья. Решай по случаю и погоде',
-      '(офис — рубашка или пиджак поверх топа уместны; жарко — рубашка без майки или майка без рубашки).',
+      'Категория «Пиджаки/кардиганы» носится ТОЛЬКО поверх вещи из «Верх» (майка, футболка, рубашка, топ) или поверх платья —',
+      'никогда сама по себе. Добавляй её по случаю и погоде (офис, прохладно — уместно; жарко — обычно не нужно).',
       'при холоде верхняя одежда; по случаю сумка и аксессуар. Учитывай событие, погоду,',
       'сочетаемость цветов, и не повторяй то, что носили 1-2 дня назад.',
       'Если образ не нужен (просто вопрос/совет) — outfit_ids пустой.',
@@ -104,10 +103,10 @@ const IMG = {
   get enabled() { return !!this.cfg.key; },
 
   subject: {
-    top:    ['top (t-shirt / tank top / blouse / sweater)', 'shown on an invisible ghost mannequin (natural 3D body shape, no person, no mannequin, no hanger visible)'],
+    top:    ['top (t-shirt / tank top / shirt / blouse / sweater)', 'shown on an invisible ghost mannequin (natural 3D body shape, no person, no mannequin, no hanger visible)'],
     bottom: ['bottom (trousers / jeans / skirt)', 'shown on an invisible ghost mannequin (natural 3D shape, no person, no mannequin visible)'],
     dress:  ['dress / jumpsuit', 'shown on an invisible ghost mannequin (natural 3D body shape, no person, no mannequin, no hanger visible)'],
-    shirt:  ['buttoned garment (shirt / cardigan / blazer)', 'shown on an invisible ghost mannequin, buttoned or neatly open as in the photo (no person, no mannequin, no hanger visible)'],
+    shirt:  ['blazer / cardigan', 'shown on an invisible ghost mannequin, buttoned or neatly open as in the photo (no person, no mannequin, no hanger visible)'],
     outer:  ['outerwear (jacket / coat)', 'shown on an invisible ghost mannequin, closed or neatly open as in the photo (no person, no mannequin, no hanger visible)'],
     shoes:  ['pair of shoes', 'both shoes neatly placed side by side, slight three-quarter front view, clean and polished'],
     bag:    ['bag', 'standing upright with its natural full shape, handles/strap arranged neatly'],
@@ -169,7 +168,7 @@ const IMG = {
 
   // Примерка: фото человека + фото вещей -> этот же человек в этих вещах
   tryOn(person, items) {
-    const names = {top: 'top', shirt: 'shirt / cardigan / blazer (worn over the top if both given)', bottom: 'bottom (trousers/skirt)', dress: 'dress', outer: 'outerwear', shoes: 'shoes', bag: 'bag', acc: 'accessory'};
+    const names = {top: 'top', shirt: 'blazer / cardigan (worn over the top)', bottom: 'bottom (trousers/skirt)', dress: 'dress', outer: 'outerwear', shoes: 'shoes', bag: 'bag', acc: 'accessory'};
     const parts = [{text: 'Image 1: a photo of a woman.'}, {blob: person}];
     items.forEach((it, i) => { parts.push({text: `Image ${i + 2}: clothing item — ${names[it.cat] || it.cat}.`}); parts.push({blob: it.blob}); });
     parts.push({text: [
