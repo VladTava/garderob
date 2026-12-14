@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 /* ============ СПРАВОЧНИКИ ============ */
 const CATS = [
   {id:'top',    name:'Верх'},      // футболки, блузки, свитера
@@ -961,6 +961,27 @@ function bind() {
   $('#itemPhoto').addEventListener('contextmenu', e => e.preventDefault());
   $('#itemSave').onclick = saveItem;
   $('#itemDelete').onclick = deleteItem;
+  // «Назад» и смахивание вниз — как на iPhone: изменения сохраняются, возврат к списку
+  $('#itemBack').onclick = () => editing && saveItem();
+  (() => {
+    const dlg = $('#dlgItem'); let y0 = null, x0 = 0, dy = 0;
+    dlg.addEventListener('touchstart', e => {
+      // тянуть можно за верхнюю полоску всегда, за остальное — только когда карточка прокручена в самый верх
+      if (e.touches.length !== 1 || (dlg.scrollTop > 0 && !e.target.closest('#itemTop'))) { y0 = null; return; }
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; dlg.classList.remove('snap');
+    }, {passive: true});
+    dlg.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy < 0 || (dy < 12 && Math.abs(e.touches[0].clientX - x0) > dy)) { if (dy < 0 || Math.abs(e.touches[0].clientX - x0) > 12) { y0 = null; dlg.style.transform = ''; } return; } // вверх или вбок — это прокрутка
+      if (dy > 0) { dlg.style.transform = `translateY(${dy}px)`; if (e.cancelable) e.preventDefault(); }
+    }, {passive: false});
+    dlg.addEventListener('touchend', () => {
+      if (y0 === null) return; y0 = null;
+      dlg.classList.add('snap'); dlg.style.transform = '';
+      if (dy > 110 && editing) saveItem();
+    });
+  })();
   $('#itemCancel').onclick = () => { const wasNew = editing?.isNew; closeItem(); if (wasNew) nextInQueue(); };
 
   $('#occFilter').onclick = e => { const b = e.target.closest('[data-o]'); if (b) { S.occ = b.dataset.o; renderWeather(); suggest(); } };

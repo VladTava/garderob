@@ -94,6 +94,12 @@ dialog.sheet{border:0;border-radius:22px 22px 0 0;margin:auto auto 0;width:100%;
   display:none;flex-direction:column;gap:10px;max-height:92vh;overflow-y:auto}
 dialog.sheet[open]{display:flex}
 dialog.sheet::backdrop{background:#0006}
+.sheet-top{position:sticky;top:-20px;z-index:5;margin:-20px -16px 0;padding:8px 12px 4px;background:var(--bg);
+  display:flex;align-items:center;min-height:44px;touch-action:none}
+.grabber{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:40px;height:5px;border-radius:3px;background:#0003}
+.btn.back-btn{flex:none;width:auto;margin-right:auto;padding:8px 10px;font-size:17px;font-weight:600;border:0;background:none;color:var(--ink);outline:none;box-shadow:none}
+dialog.sheet.dragging{transition:none}
+dialog.sheet.snap{transition:transform .2s ease}
 dialog h2{margin:0 0 6px;font-size:20px}
 .item-photo{width:100%;max-height:38vh;object-fit:contain;border-radius:14px;background:#fff}
 .queue{font-size:13px;color:var(--mute);text-align:center}
